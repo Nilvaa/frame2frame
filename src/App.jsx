@@ -23,6 +23,50 @@ import {
 import CallSheetPreview from './components/CallSheetPreview'
 
 import LZString from 'lz-string'
+// Create a default shooting day for projects created before multi-day support.
+const getTodayLocalDate = () => {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+const createLegacyShootDay = (production = {}) => ({
+  id: 'shoot-day-1',
+  date: production.date || '',
+  location: production.location || '',
+  generalCallTime: production.generalCallTime || '',
+})
+
+// Upgrade older saved/shared projects without discarding existing information.
+const normalizeSavedData = (data) => {
+  if (!data || !data.production || !Array.isArray(data.scenes) || !Array.isArray(data.cast)) {
+    return null
+  }
+
+  const shootDays = Array.isArray(data.shootDays) && data.shootDays.length > 0
+    ? data.shootDays
+    : [createLegacyShootDay(data.production)]
+  const fallbackShootDayId = shootDays[0]?.id || 'shoot-day-1'
+
+  return {
+    ...data,
+    shootDays,
+    scenes: data.scenes.map((scene) => ({
+      ...scene,
+      shootDayId: scene.shootDayId || fallbackShootDayId,
+    })),
+    cast: data.cast.map((member) => ({
+      ...member,
+      callTimes: member.callTimes || (member.callTime ? { [fallbackShootDayId]: member.callTime } : {}),
+    })),
+    announcements: Array.isArray(data.announcements)
+      ? data.announcements.map((item) => ({ ...item, scope: item.scope || 'all', shootDayId: item.shootDayId || null }))
+      : [],
+  }
+}
+
 // Read saved production data from LocalStorage
 
 const loadSavedData = () => {
@@ -36,22 +80,9 @@ const loadSavedData = () => {
       const decoded = LZString.decompressFromEncodedURIComponent(compressed)
 
       const parsed = decoded ? JSON.parse(decoded) : null
-    console.log('DATA RESTORED FROM SHARE LINK:', parsed)
-console.log('ANNOUNCEMENTS RESTORED:', parsed?.announcements)
-      // 3. Validate the shared data
-      if (
-        parsed &&
-        parsed.production &&
-        Array.isArray(parsed.scenes) &&
-        Array.isArray(parsed.cast)
-      ) {
-        return {
-  ...parsed,
-  announcements: Array.isArray(parsed.announcements)
-    ? parsed.announcements
-    : [],
-}
-      }
+      // Validate and migrate the shared data.
+      const normalized = normalizeSavedData(parsed)
+      if (normalized) return normalized
     }
 
     // 4. Otherwise load locally saved data
@@ -60,22 +91,7 @@ console.log('ANNOUNCEMENTS RESTORED:', parsed?.announcements)
     if (!savedData) return null
 
     const parsed = JSON.parse(savedData)
-
-    if (
-      parsed &&
-      parsed.production &&
-      Array.isArray(parsed.scenes) &&
-      Array.isArray(parsed.cast)
-    ) {
-      return {
-  ...parsed,
-  announcements: Array.isArray(parsed.announcements)
-    ? parsed.announcements
-    : [],
-}
-    }
-
-    return null
+    return normalizeSavedData(parsed)
 
   } catch (error) {
     console.error('Failed to load saved data:', error)
@@ -102,12 +118,12 @@ const formatTime = (time) => {
 }
 
 // Deterministic schedule checks. Times use 24-hour HH:MM strings.
-const getScheduleIssues = (production, scenes, cast) => {
+const getScheduleIssues = (production, scenes, cast, shootDayId) => {
   const issues = []
 
   // Protect against missing or malformed shared data
   production = production || {}
-  scenes = Array.isArray(scenes) ? scenes : []
+  scenes = (Array.isArray(scenes) ? scenes : []).filter((scene) => !shootDayId || scene.shootDayId === shootDayId)
   cast = Array.isArray(cast) ? cast : []
 
   const productionFields = [
@@ -192,12 +208,20 @@ const getScheduleIssues = (production, scenes, cast) => {
     // A cast member must be called no later than the start of each scene they are assigned to.
     if (scene.time) {
       assignedCast.forEach((member) => {
-        if (member.callTime && member.callTime > scene.time) {
+        const memberCallTime = member.callTimes?.[shootDayId] || ''
+        if (!memberCallTime) {
+          issues.push({
+            id: `missing-call-${scene.id}-${member.id}`,
+            severity: 'warning',
+            title: `${member.name}: missing cast call time`,
+            message: `Add ${member.name}'s individual call time for this shooting day.`,
+          })
+        } else if (scene.time && memberCallTime > scene.time) {
           issues.push({
             id: `late-${scene.id}-${member.id}`,
             severity: 'error',
             title: `${member.name}: call time is after ${sceneLabel.toLowerCase()}`,
-            message: `${member.name} is called at ${formatTime(member.callTime)}, but ${sceneLabel.toLowerCase()} starts at ${formatTime(scene.time)}.`,
+            message: `${member.name} is called at ${formatTime(memberCallTime)}, but ${sceneLabel.toLowerCase()} starts at ${formatTime(scene.time)}.`,
           })
         }
       })
@@ -240,6 +264,37 @@ const [announcements, setAnnouncements] = useState(
   () => loadSavedData()?.announcements || []
 )
 
+  // Shooting-day data. Older projects are migrated to one default day on load.
+  const [shootDays, setShootDays] = useState(
+    () => loadSavedData()?.shootDays || [createLegacyShootDay(production)]
+  )
+
+  const [selectedShootDayId, setSelectedShootDayId] = useState(() => {
+    const saved = loadSavedData()
+    return saved?.shootDays?.some((day) => day.id === saved.selectedShootDayId)
+      ? saved.selectedShootDayId
+      : saved?.shootDays?.[0]?.id || 'shoot-day-1'
+  })
+  const [shootDayForm, setShootDayForm] = useState(() => {
+    const saved = loadSavedData()
+    const dayId = saved?.selectedShootDayId || saved?.shootDays?.[0]?.id
+    const day = saved?.shootDays?.find((item) => item.id === dayId) || saved?.shootDays?.[0]
+    return day
+      ? { date: day.date || '', location: day.location || '', generalCallTime: day.generalCallTime || '' }
+      : { date: production.date || '', location: production.location || '', generalCallTime: production.generalCallTime || '' }
+  })
+  const [editingShootDayId, setEditingShootDayId] = useState(() => {
+    const saved = loadSavedData()
+    return saved?.shootDays?.some((day) => day.id === saved.selectedShootDayId)
+      ? saved.selectedShootDayId
+      : saved?.shootDays?.[0]?.id || 'shoot-day-1'
+  })
+  const selectedShootDay = shootDays.find((day) => day.id === selectedShootDayId) || shootDays[0] || createLegacyShootDay(production)
+  const selectedDayProduction = { ...production, ...selectedShootDay }
+  const selectedDayScenes = scenes.filter((scene) => scene.shootDayId === selectedShootDay.id)
+  const selectedDayAnnouncements = announcements.filter((item) => item.scope !== 'day' || item.shootDayId === selectedShootDay.id)
+  const getCastCallTime = (member, dayId = selectedShootDay.id) => member.callTimes?.[dayId] || ''
+
   // Save production details, scenes, cast and announcements whenever they change.
   // Keep this as the single persistence effect to avoid duplicate writes.
   useEffect(() => {
@@ -248,6 +303,8 @@ const [announcements, setAnnouncements] = useState(
       scenes,
       cast,
       announcements,
+      shootDays,
+      selectedShootDayId,
     }
 
     try {
@@ -255,7 +312,7 @@ const [announcements, setAnnouncements] = useState(
     } catch (error) {
       console.error('Failed to save production data:', error)
     }
-  }, [production, scenes, cast, announcements])
+  }, [production, scenes, cast, announcements, shootDays, selectedShootDayId])
 
   // 4. Scene form state
   const [sceneForm, setSceneForm] = useState({
@@ -263,12 +320,14 @@ const [announcements, setAnnouncements] = useState(
     description: '',
     time: '',
     castIds: [],
+    shootDayId: selectedShootDayId || 'shoot-day-1',
   })
 
 
 const [announcementTitle, setAnnouncementTitle] = useState('')
 const [announcementMessage, setAnnouncementMessage] = useState('')
 const [announcementPriority, setAnnouncementPriority] = useState('normal')
+const [announcementScope, setAnnouncementScope] = useState('day')
 const [editingAnnouncementId, setEditingAnnouncementId] = useState(null)
 const handleAnnouncementSubmit = (e) => {
   e.preventDefault()
@@ -282,6 +341,8 @@ const handleAnnouncementSubmit = (e) => {
     title: announcementTitle.trim(),
     message: announcementMessage.trim(),
     priority: announcementPriority,
+    scope: announcementScope,
+    shootDayId: announcementScope === 'day' ? selectedShootDayId : null,
   }
 
   if (editingAnnouncementId) {
@@ -297,6 +358,7 @@ const handleAnnouncementSubmit = (e) => {
   setAnnouncementTitle('')
   setAnnouncementMessage('')
   setAnnouncementPriority('normal')
+  setAnnouncementScope('day')
   setEditingAnnouncementId(null)
 }
 
@@ -304,6 +366,7 @@ const handleEditAnnouncement = (announcement) => {
   setAnnouncementTitle(announcement.title)
   setAnnouncementMessage(announcement.message)
   setAnnouncementPriority(announcement.priority)
+  setAnnouncementScope(announcement.scope || 'all')
   setEditingAnnouncementId(announcement.id)
 }
 
@@ -327,7 +390,7 @@ const handleDeleteAnnouncement = (id) => {
   const [showCastForm, setShowCastForm] = useState(false)
 
   // Recalculate schedule warnings whenever production, scenes or cast change.
-  const scheduleIssues = getScheduleIssues(production, scenes, cast)
+  const scheduleIssues = getScheduleIssues({ ...production, ...selectedShootDay }, selectedDayScenes, cast, selectedShootDay.id)
   const errorCount = scheduleIssues.filter((issue) => issue.severity === 'error').length
   const warningCount = scheduleIssues.filter((issue) => issue.severity === 'warning').length
 
@@ -364,6 +427,7 @@ const handleDeleteAnnouncement = (id) => {
       description: '',
       time: '',
       castIds: [],
+      shootDayId: selectedShootDayId,
     })
     setEditingSceneId(null)
     setShowSceneForm(false)
@@ -409,6 +473,7 @@ const handleDeleteAnnouncement = (id) => {
       description: scene.description,
       time: scene.time,
       castIds: scene.castIds || [],
+      shootDayId: scene.shootDayId || shootDays[0]?.id || 'shoot-day-1',
     })
 
     setEditingSceneId(scene.id)
@@ -457,7 +522,12 @@ const handleDeleteAnnouncement = (id) => {
       setCast((previous) =>
         previous.map((member) =>
           member.id === editingCastId
-            ? { ...castForm, id: editingCastId }
+            ? {
+                ...member,
+                name: castForm.name,
+                character: castForm.character,
+                callTimes: { ...(member.callTimes || {}), [selectedShootDayId]: castForm.callTime },
+              }
             : member
         )
       )
@@ -465,7 +535,10 @@ const handleDeleteAnnouncement = (id) => {
       setCast((previous) => [
         ...previous,
         {
-          ...castForm,
+          name: castForm.name,
+          character: castForm.character,
+          callTime: castForm.callTime,
+          callTimes: { [selectedShootDayId]: castForm.callTime },
           id: crypto.randomUUID(),
         },
       ])
@@ -479,7 +552,7 @@ const handleDeleteAnnouncement = (id) => {
     setCastForm({
       name: member.name,
       character: member.character,
-      callTime: member.callTime,
+      callTime: getCastCallTime(member),
     })
 
     setEditingCastId(member.id)
@@ -520,10 +593,11 @@ const handleDeleteAnnouncement = (id) => {
       scenes,
       cast,
       announcements,
+      shootDays,
+      selectedShootDayId,
       permission: sharePermission,
     }
 
-    console.log('ANNOUNCEMENTS BEFORE SHARING:', shareData.announcements)
 
   const compressed = LZString.compressToEncodedURIComponent(
     JSON.stringify(shareData)
@@ -600,6 +674,19 @@ const renderSceneForm = () => (
         rows={2}
         className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
       />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">Shooting day</label>
+      <select
+        value={sceneForm.shootDayId}
+        onChange={(e) => handleSceneChange('shootDayId', e.target.value)}
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      >
+        {shootDays.map((day, index) => (
+          <option key={day.id} value={day.id}>Day {index + 1} · {day.date || 'Date not set'}</option>
+        ))}
+      </select>
     </div>
 
     <div>
@@ -722,7 +809,7 @@ const renderCastForm = () => (
 
     <div>
       <label className="mb-2 block text-sm font-medium">
-        Individual call time
+        Individual call time · {selectedShootDay.date || 'Selected day'}
       </label>
 
       <input
@@ -831,92 +918,117 @@ return (
         {!isReadOnly && (
   <div className="space-y-6 no-print">
 
-          {/* Shoot details */}
+          {/* Production and shooting-day details */}
           <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
             <div className="mb-6 flex items-center gap-3">
               <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
                 <CalendarDays size={20} />
               </div>
-
               <div>
-                <h3 className="font-semibold">Shoot details</h3>
-                <p className="text-xs text-stone-500">
-                  Basic information about your production day
-                </p>
+                <h3 className="font-semibold">Production details</h3>
+                <p className="text-xs text-stone-500">Set the production name and manage each shooting day</p>
               </div>
             </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Production name
-                </label>
-
-                <input
-                  value={production.name}
-                  onChange={(e) =>
-                    handleProductionChange('name', e.target.value)
-                  }
-                  placeholder="e.g. The Last Summer"
-                  className="w-full rounded-lg border border-stone-200 px-4 py-3 text-sm outline-none focus:border-[#D97745]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-2 block text-sm font-medium">
-                    Shoot date
-                  </label>
-
-                  <input
-                    type="date"
-                    value={production.date}
-                    min={new Date().toISOString().split('T')[0]}
-                    onChange={(e) =>
-                      handleProductionChange('date', e.target.value)
-                    }
-                    className="w-full rounded-lg border border-stone-200 px-3 py-3 text-sm outline-none focus:border-[#D97745]"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-medium">
-                    General call time
-                  </label>
-
-                  <input
-                    type="time"
-                    value={production.generalCallTime}
-                    onChange={(e) =>
-                      handleProductionChange('generalCallTime', e.target.value)
-                    }
-                    className="w-full rounded-lg border border-stone-200 px-3 py-3 text-sm outline-none focus:border-[#D97745]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">
-                  Shooting location
-                </label>
-
-                <div className="relative">
-                  <MapPin
-                    size={17}
-                    className="absolute left-3 top-3.5 text-stone-400"
-                  />
-
-                  <input
-                    value={production.location}
-                    onChange={(e) =>
-                      handleProductionChange('location', e.target.value)
-                    }
-                    placeholder="Enter shoot location"
-                    className="w-full rounded-lg border border-stone-200 py-3 pl-10 pr-4 text-sm outline-none focus:border-[#D97745]"
-                  />
-                </div>
-              </div>
+            <div className="mb-5">
+              <label className="mb-2 block text-sm font-medium">Production name</label>
+              <input
+                value={production.name || ''}
+                onChange={(e) => handleProductionChange('name', e.target.value)}
+                placeholder="e.g. The Last Summer"
+                className="w-full rounded-lg border border-stone-200 px-4 py-3 text-sm outline-none focus:border-[#D97745]"
+              />
             </div>
+
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h4 className="text-sm font-semibold">Shooting days</h4>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingShootDayId(null)
+                  setShootDayForm({ date: '', location: '', generalCallTime: '' })
+                }}
+                className="flex items-center gap-1 rounded-lg bg-[#292724] px-3 py-2 text-xs font-medium text-white hover:bg-stone-700"
+              >
+                <Plus size={14} /> Add day
+              </button>
+            </div>
+
+            <div className="mb-5 flex flex-wrap gap-2">
+              {shootDays.map((day, index) => (
+                <button
+                  type="button"
+                  key={day.id}
+                  onClick={() => {
+                    setSelectedShootDayId(day.id)
+                    setEditingShootDayId(day.id)
+                    setShootDayForm({ date: day.date || '', location: day.location || '', generalCallTime: day.generalCallTime || '' })
+                    resetSceneForm()
+                    resetCastForm()
+                  }}
+                  className={`rounded-lg border px-3 py-2 text-left text-xs ${selectedShootDayId === day.id ? 'border-[#D97745] bg-orange-50 text-[#A64F29]' : 'border-stone-200 bg-white text-stone-600'}`}
+                >
+                  <span className="block font-semibold">Day {index + 1}</span>
+                  <span>{day.date || 'Date not set'}</span>
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!shootDayForm.date || !shootDayForm.location.trim() || !shootDayForm.generalCallTime) return
+                if (editingShootDayId) {
+                  setShootDays((previous) => previous.map((day) => day.id === editingShootDayId ? { ...day, ...shootDayForm } : day))
+                } else {
+                  const newDay = { ...shootDayForm, id: crypto.randomUUID() }
+                  setShootDays((previous) => [...previous, newDay])
+                  setSelectedShootDayId(newDay.id)
+                  setEditingShootDayId(newDay.id)
+                }
+              }}
+              className="space-y-4 rounded-xl border border-orange-200 bg-orange-50/40 p-4"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold">{editingShootDayId ? 'Edit selected day' : 'New shooting day'}</p>
+                {editingShootDayId && shootDays.length > 1 && !scenes.some((scene) => scene.shootDayId === editingShootDayId) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const remainingDays = shootDays.filter((day) => day.id !== editingShootDayId)
+                      setShootDays(remainingDays)
+                      setSelectedShootDayId(remainingDays[0].id)
+                      setEditingShootDayId(remainingDays[0].id)
+                      setShootDayForm({ date: remainingDays[0].date || '', location: remainingDays[0].location || '', generalCallTime: remainingDays[0].generalCallTime || '' })
+                      setCast((previous) => previous.map((member) => {
+                        const callTimes = { ...(member.callTimes || {}) }
+                        delete callTimes[editingShootDayId]
+                        return { ...member, callTimes }
+                      }))
+                    }}
+                    className="text-xs font-medium text-red-600 hover:text-red-700"
+                  >Delete empty day</button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium">Shoot date</label>
+                  <input required type="date" min={shootDayForm.date && shootDayForm.date < getTodayLocalDate() ? shootDayForm.date : getTodayLocalDate()} value={shootDayForm.date} onChange={(e) => setShootDayForm((prev) => ({ ...prev, date: e.target.value }))} className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm" />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium">General call time</label>
+                  <input required type="time" value={shootDayForm.generalCallTime} onChange={(e) => setShootDayForm((prev) => ({ ...prev, generalCallTime: e.target.value }))} className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium">Shooting location</label>
+                <input required value={shootDayForm.location} onChange={(e) => setShootDayForm((prev) => ({ ...prev, location: e.target.value }))} placeholder="Enter shoot location" className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm" />
+              </div>
+              <button type="submit" className="w-full rounded-lg bg-[#292724] px-4 py-2.5 text-sm font-medium text-white hover:bg-stone-700">
+                {editingShootDayId ? 'Save shooting day' : 'Create shooting day'}
+              </button>
+              {editingShootDayId && scenes.some((scene) => scene.shootDayId === editingShootDayId) && <p className="text-xs text-stone-500">This day has assigned scenes, so it cannot be deleted. Move those scenes first.</p>}
+            </form>
           </section>
 
 {/* Production Announcements */}
@@ -976,6 +1088,25 @@ return (
 
     <div>
       <label className="mb-2 block text-sm font-medium">
+        Applies to
+      </label>
+      <select
+        value={announcementScope}
+        onChange={(e) => setAnnouncementScope(e.target.value)}
+        className="w-full rounded-lg border border-stone-200 p-3"
+      >
+        <option value="day">Selected shooting day only</option>
+        <option value="all">All shooting days (production-wide)</option>
+      </select>
+      <p className="mt-1 text-xs text-stone-500">
+        {announcementScope === 'day'
+          ? `This announcement will appear on Day ${shootDays.findIndex((day) => day.id === selectedShootDayId) + 1} only.`
+          : 'This announcement will appear on every shooting day.'}
+      </p>
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
         Priority
       </label>
 
@@ -1004,6 +1135,7 @@ return (
           setAnnouncementTitle('')
           setAnnouncementMessage('')
           setAnnouncementPriority('normal')
+          setAnnouncementScope('day')
         }}
         className="w-full rounded-lg border border-stone-300 p-2"
       >
@@ -1033,6 +1165,11 @@ return (
               <h4 className="font-semibold">
                 {item.title}
               </h4>
+              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-stone-500">
+                {item.scope === 'day'
+                  ? `Day ${Math.max(1, shootDays.findIndex((day) => day.id === item.shootDayId) + 1)} only`
+                  : 'All days'}
+              </span>
 
               {item.priority === 'important' && (
                 <span className="text-xs font-semibold text-red-600">
@@ -1091,13 +1228,13 @@ return (
               </div>
 
               <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
-                {scenes.length} scenes
+                {selectedDayScenes.length} scenes
               </span>
             </div>
 
             {/* Existing scenes */}
             <div className="space-y-3">
-              {scenes.length === 0 && !showSceneForm && (
+              {selectedDayScenes.length === 0 && !showSceneForm && (
                 <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
                   <Film className="mx-auto mb-3 text-stone-400" size={28} />
                   <p className="text-sm font-medium">No scenes added yet</p>
@@ -1107,7 +1244,7 @@ return (
                 </div>
               )}
 
-              {scenes.map((scene) => (
+              {selectedDayScenes.map((scene) => (
                 <div key={scene.id} className="space-y-3">
                   <div
                     onClick={() => handleEditScene(scene)}
@@ -1176,7 +1313,7 @@ return (
               renderSceneForm()
             ) : !showSceneForm ? (
               <button
-                onClick={() => setShowSceneForm(true)}
+                onClick={() => { setSceneForm((previous) => ({ ...previous, shootDayId: selectedShootDayId })); setShowSceneForm(true) }}
                 className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-3 text-sm font-medium text-white hover:bg-stone-700"
               >
                 <Plus size={17} />
@@ -1237,7 +1374,7 @@ return (
                     <div className="min-w-0">
                       <p className="font-semibold">{member.name}</p>
                       <p className="text-xs text-stone-500">
-                        {member.character} · {formatTime(member.callTime)}
+                        {member.character} · {formatTime(getCastCallTime(member))}
                       </p>
                     </div>
 
@@ -1339,10 +1476,11 @@ return (
           </section>
 
           <CallSheetPreview
-            production={production}
-            scenes={scenes}
+            production={selectedDayProduction}
+            scenes={selectedDayScenes}
             cast={cast}
-            announcements={announcements}
+            announcements={selectedDayAnnouncements}
+            shootDayId={selectedShootDay.id}
           />
         </div>
 

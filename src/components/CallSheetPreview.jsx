@@ -44,7 +44,7 @@ function formatTime(time) {
   return `${displayHours}:${String(minutes).padStart(2, '0')} ${period}`
 }
 
-function CallSheetPreview({ production, scenes, cast, announcements = [] }) {
+function CallSheetPreview({ production, scenes, cast, announcements = [], shootDayId }) {
 
  
 
@@ -58,9 +58,12 @@ function CallSheetPreview({ production, scenes, cast, announcements = [] }) {
     (a.time || '99:99').localeCompare(b.time || '99:99')
   )
 
-  // Sort cast by reporting time
-  const sortedCast = [...cast].sort((a, b) =>
-    (a.callTime || '99:99').localeCompare(b.callTime || '99:99')
+  // Keep cast reporting times specific to the selected shooting day.
+  const getCastCallTime = (member) => member.callTimes?.[shootDayId] || ''
+  const dayCastIds = new Set(scenes.flatMap((scene) => scene.castIds || []))
+  const dayCast = cast.filter((member) => dayCastIds.has(member.id))
+  const sortedCast = [...dayCast].sort((a, b) =>
+    (getCastCallTime(a) || '99:99').localeCompare(getCastCallTime(b) || '99:99')
   )
 
   return (
@@ -276,7 +279,7 @@ function CallSheetPreview({ production, scenes, cast, announcements = [] }) {
                     </div>
 
                     <span className="whitespace-nowrap rounded-md bg-stone-100 px-3 py-1.5 text-xs font-semibold">
-                      {formatTime(member.callTime)}
+                      {formatTime(getCastCallTime(member))}
                     </span>
 
                   </div>
@@ -470,7 +473,7 @@ function CallSheetPreview({ production, scenes, cast, announcements = [] }) {
 
                   <td>{member.character || '-'}</td>
 
-                  <td>{formatTime(member.callTime)}</td>
+                  <td>{formatTime(getCastCallTime(member))}</td>
 
                 </tr>
 

@@ -1,4 +1,5 @@
 
+import { useState, useEffect } from 'react'
 import {
   Clapperboard,
   CalendarDays,
@@ -9,349 +10,1205 @@ import {
   Users,
   Share2,
   Printer,
-  Sparkles,
-  ChevronRight,
-  Menu,
+  Trash2,
+  Pencil,
+  X,
+  Check,
+  AlertTriangle,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react'
 
+import CallSheetPreview from './components/CallSheetPreview'
+
+import LZString from 'lz-string'
+// Read saved production data from LocalStorage
+
+const loadSavedData = () => {
+  try {
+    // 1. Check whether a shared URL exists
+    if (window.location.hash.startsWith('#s=')) {
+
+      // 2. Decompress the URL data
+      const compressed = window.location.hash.replace('#s=', '')
+
+      const decoded = LZString.decompressFromEncodedURIComponent(compressed)
+
+      const parsed = decoded ? JSON.parse(decoded) : null
+
+      // 3. Validate the shared data
+      if (
+        parsed &&
+        parsed.production &&
+        Array.isArray(parsed.scenes) &&
+        Array.isArray(parsed.cast)
+      ) {
+        return parsed
+      }
+    }
+
+    // 4. Otherwise load locally saved data
+    const savedData = localStorage.getItem('frame2frame_data')
+
+    if (!savedData) return null
+
+    const parsed = JSON.parse(savedData)
+
+    if (
+      parsed &&
+      parsed.production &&
+      Array.isArray(parsed.scenes) &&
+      Array.isArray(parsed.cast)
+    ) {
+      return parsed
+    }
+
+    return null
+
+  } catch (error) {
+    console.error('Failed to load saved data:', error)
+    return null
+  }
+}
+
+
+// Format stored 24-hour HH:MM values for people reading the interface.
+// Keep the original HH:MM values in state so sorting and schedule checks remain reliable.
+const formatTime = (time) => {
+  if (!time || typeof time !== 'string') return ''
+
+  const match = time.match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return time
+
+  const hours = Number(match[1])
+  const minutes = match[2]
+  if (hours < 0 || hours > 23) return time
+
+  const period = hours >= 12 ? 'PM' : 'AM'
+  const displayHours = String(hours % 12 || 12).padStart(2, '0')
+  return `${displayHours}:${minutes} ${period}`
+}
+
+// Deterministic schedule checks. Times use 24-hour HH:MM strings.
+const getScheduleIssues = (production, scenes, cast) => {
+  const issues = []
+
+  // Protect against missing or malformed shared data
+  production = production || {}
+  scenes = Array.isArray(scenes) ? scenes : []
+  cast = Array.isArray(cast) ? cast : []
+
+  const productionFields = [
+    ['name', 'Production name'],
+    ['date', 'Shoot date'],
+    ['location', 'Shooting location'],
+    ['generalCallTime', 'General call time'],
+  ]
+
+  productionFields.forEach(([field, label]) => {
+    if (!String(production[field] || '').trim()) {
+      issues.push({
+        id: `production-${field}`,
+        severity: 'warning',
+        title: `Missing ${label.toLowerCase()}`,
+        message: `Add the ${label.toLowerCase()} before sharing the call sheet.`,
+      })
+    }
+  })
+
+  const seenSceneNumbers = new Set()
+
+  scenes.forEach((scene) => {
+    const sceneLabel = scene.number?.trim()
+      ? `Scene ${scene.number.trim()}`
+      : 'An unnamed scene'
+
+    if (!String(scene.number || '').trim()) {
+      issues.push({
+        id: `scene-number-${scene.id}`,
+        severity: 'warning',
+        title: 'Missing scene number',
+        message: 'A scene is missing its scene number.',
+      })
+    }
+
+    if (!String(scene.description || '').trim()) {
+      issues.push({
+        id: `scene-description-${scene.id}`,
+        severity: 'warning',
+        title: `${sceneLabel}: missing description`,
+        message: 'Add a short description so the crew knows what is being filmed.',
+      })
+    }
+
+    if (!String(scene.time || '').trim()) {
+      issues.push({
+        id: `scene-time-${scene.id}`,
+        severity: 'warning',
+        title: `${sceneLabel}: missing shooting time`,
+        message: 'Add a shooting time to place this scene in the schedule.',
+      })
+    }
+
+    const normalizedNumber = String(scene.number || '').trim().toLowerCase()
+    if (normalizedNumber) {
+      if (seenSceneNumbers.has(normalizedNumber)) {
+        issues.push({
+          id: `duplicate-scene-${scene.id}`,
+          severity: 'warning',
+          title: `Duplicate scene number: ${scene.number}`,
+          message: 'Another scene already uses this scene number.',
+        })
+      } else {
+        seenSceneNumbers.add(normalizedNumber)
+      }
+    }
+
+    const assignedCast = (scene.castIds || [])
+      .map((castId) => cast.find((member) => member.id === castId))
+      .filter(Boolean)
+
+    if (assignedCast.length === 0) {
+      issues.push({
+        id: `scene-cast-${scene.id}`,
+        severity: 'warning',
+        title: `${sceneLabel}: no cast assigned`,
+        message: 'Assign at least one cast member, or confirm that this is an intentionally cast-free scene.',
+      })
+    }
+
+    // A cast member must be called no later than the start of each scene they are assigned to.
+    if (scene.time) {
+      assignedCast.forEach((member) => {
+        if (member.callTime && member.callTime > scene.time) {
+          issues.push({
+            id: `late-${scene.id}-${member.id}`,
+            severity: 'error',
+            title: `${member.name}: call time is after ${sceneLabel.toLowerCase()}`,
+            message: `${member.name} is called at ${formatTime(member.callTime)}, but ${sceneLabel.toLowerCase()} starts at ${formatTime(scene.time)}.`,
+          })
+        }
+      })
+    }
+  })
+
+  return issues
+}
+
 function App() {
-  return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#252525]">
+  // Restore production details
+  const [production, setProduction] = useState(() => {
+    if (window.location.hash.startsWith('#call-sheet=')) {
+      return
+    }
+    const saved = loadSavedData()
 
-      {/* Navigation */}
-      <header className="sticky top-0 z-10 border-b border-stone-200 bg-white/95">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
+    return saved?.production || {
+      name: '',
+      date: '',
+      location: '',
+      generalCallTime: '',
+    }
+  })
 
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-[#292724] p-2 text-white">
-              <Clapperboard size={22} />
-            </div>
+  // Restore scenes
+  const [scenes, setScenes] = useState(() => {
+    const saved = loadSavedData()
+    return Array.isArray(saved?.scenes) ? saved.scenes : []
+  })
 
-            <div>
-              <h1 className="text-xl font-bold tracking-tight">
-                Frame2Frame<span className="text-[#D97745]">.</span>
-              </h1>
-              <p className="text-xs text-stone-500">
-                Smart production planning
-              </p>
-            </div>
+  // Restore cast members
+  const [cast, setCast] = useState(() => {
+    const saved = loadSavedData()
+    return Array.isArray(saved?.cast) ? saved.cast : []
+  })
+
+  // Automatically save all production data
+  useEffect(() => {
+    const dataToSave = {
+      production,
+      scenes,
+      cast,
+    }
+
+    try {
+      localStorage.setItem(
+        'frame2frame_data',
+        JSON.stringify(dataToSave)
+      )
+    } catch (error) {
+      console.error('Failed to save production data:', error)
+    }
+  }, [production, scenes, cast])
+
+  // 4. Scene form state
+  const [sceneForm, setSceneForm] = useState({
+    number: '',
+    description: '',
+    time: '',
+    castIds: [],
+  })
+
+  const [editingSceneId, setEditingSceneId] = useState(null)
+  const [showSceneForm, setShowSceneForm] = useState(false)
+
+  // 5. Cast form state
+  const [castForm, setCastForm] = useState({
+    name: '',
+    character: '',
+    callTime: '',
+  })
+
+  const [editingCastId, setEditingCastId] = useState(null)
+  const [showCastForm, setShowCastForm] = useState(false)
+
+  // Recalculate schedule warnings whenever production, scenes or cast change.
+  const scheduleIssues = getScheduleIssues(production, scenes, cast)
+  const errorCount = scheduleIssues.filter((issue) => issue.severity === 'error').length
+  const warningCount = scheduleIssues.filter((issue) => issue.severity === 'warning').length
+
+  // Update production details
+  const handleProductionChange = (field, value) => {
+    setProduction((previous) => ({
+      ...previous,
+      [field]: value,
+    }))
+  }
+
+  // Update scene form
+  const handleSceneChange = (field, value) => {
+    setSceneForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }))
+  }
+
+  // Add or remove cast from scene form
+  const toggleSceneCast = (castId) => {
+    setSceneForm((previous) => ({
+      ...previous,
+      castIds: previous.castIds.includes(castId)
+        ? previous.castIds.filter((id) => id !== castId)
+        : [...previous.castIds, castId],
+    }))
+  }
+
+  // Reset scene form
+  const resetSceneForm = () => {
+    setSceneForm({
+      number: '',
+      description: '',
+      time: '',
+      castIds: [],
+    })
+    setEditingSceneId(null)
+    setShowSceneForm(false)
+  }
+
+  // Add or update scene
+  const handleSceneSubmit = (event) => {
+    event.preventDefault()
+
+    if (
+      !sceneForm.number.trim() ||
+      !sceneForm.description.trim() ||
+      !sceneForm.time
+    ) {
+      return
+    }
+
+    if (editingSceneId) {
+      setScenes((previous) =>
+        previous.map((scene) =>
+          scene.id === editingSceneId
+            ? { ...sceneForm, id: editingSceneId }
+            : scene
+        )
+      )
+    } else {
+      setScenes((previous) => [
+        ...previous,
+        {
+          ...sceneForm,
+          id: crypto.randomUUID(),
+        },
+      ])
+    }
+
+    resetSceneForm()
+  }
+
+  // Edit scene
+  const handleEditScene = (scene) => {
+    setSceneForm({
+      number: scene.number,
+      description: scene.description,
+      time: scene.time,
+      castIds: scene.castIds || [],
+    })
+
+    setEditingSceneId(scene.id)
+    setShowSceneForm(true)
+  }
+
+  // Delete scene
+  const handleDeleteScene = (sceneId) => {
+    setScenes((previous) =>
+      previous.filter((scene) => scene.id !== sceneId)
+    )
+  }
+
+  // Update cast form
+  const handleCastChange = (field, value) => {
+    setCastForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }))
+  }
+
+  // Reset cast form
+  const resetCastForm = () => {
+    setCastForm({
+      name: '',
+      character: '',
+      callTime: '',
+    })
+    setEditingCastId(null)
+    setShowCastForm(false)
+  }
+
+  // Add or update cast member
+  const handleCastSubmit = (event) => {
+    event.preventDefault()
+
+    if (
+      !castForm.name.trim() ||
+      !castForm.character.trim() ||
+      !castForm.callTime
+    ) {
+      return
+    }
+
+    if (editingCastId) {
+      setCast((previous) =>
+        previous.map((member) =>
+          member.id === editingCastId
+            ? { ...castForm, id: editingCastId }
+            : member
+        )
+      )
+    } else {
+      setCast((previous) => [
+        ...previous,
+        {
+          ...castForm,
+          id: crypto.randomUUID(),
+        },
+      ])
+    }
+
+    resetCastForm()
+  }
+
+  // Edit cast member
+  const handleEditCast = (member) => {
+    setCastForm({
+      name: member.name,
+      character: member.character,
+      callTime: member.callTime,
+    })
+
+    setEditingCastId(member.id)
+    setShowCastForm(true)
+  }
+
+  // Delete cast member and remove their scene assignments
+  const handleDeleteCast = (castId) => {
+    setCast((previous) =>
+      previous.filter((member) => member.id !== castId)
+    )
+
+    setScenes((previous) =>
+      previous.map((scene) => ({
+        ...scene,
+        castIds: (scene.castIds || []).filter(
+          (id) => id !== castId
+        ),
+      }))
+    )
+
+    if (editingSceneId) {
+      setSceneForm((previous) => ({
+        ...previous,
+        castIds: previous.castIds.filter((id) => id !== castId),
+      }))
+    }
+  }
+
+
+
+  // Share call sheet using a URL
+
+  const handleShare = async () => {
+    const shareData = {
+      production,
+      scenes,
+      cast,
+      permission: sharePermission,
+    }
+
+  
+
+
+  const compressed = LZString.compressToEncodedURIComponent(
+    JSON.stringify(shareData)
+  )
+
+  const shareUrl = `${window.location.origin}/#s=${compressed}`
+
+  try {
+    await navigator.clipboard.writeText(shareUrl)
+    alert('Call sheet link copied successfully!')
+  } catch (error) {
+    window.prompt('Copy your call sheet link:', shareUrl)
+  }
+}
+
+// Print call sheet
+const handlePrint = () => {
+  window.print()
+}
+const [showShareModal, setShowShareModal] = useState(false)
+const [sharePermission, setSharePermission] = useState('view')
+
+const isSharedLink = window.location.hash.startsWith('#s=')
+
+const sharedPermission = isSharedLink
+  ? loadSavedData()?.permission || 'view'
+  : 'edit'
+
+const isReadOnly = isSharedLink && sharedPermission === 'view'
+// Keep edit forms reusable so they can appear directly below their selected card.
+const renderSceneForm = () => (
+  <form
+    onSubmit={handleSceneSubmit}
+    className="mt-4 space-y-4 rounded-xl border border-orange-200 bg-orange-50/40 p-4"
+  >
+    <div className="flex items-center justify-between">
+      <h4 className="font-semibold">
+        {editingSceneId ? 'Edit scene' : 'Add new scene'}
+      </h4>
+
+      <button type="button" onClick={resetSceneForm}>
+        <X size={18} className="text-stone-500" />
+      </button>
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Scene number
+      </label>
+
+      <input
+        required
+        value={sceneForm.number}
+        onChange={(e) =>
+          handleSceneChange('number', e.target.value)
+        }
+        placeholder="e.g. 01"
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Description
+      </label>
+
+      <textarea
+        required
+        value={sceneForm.description}
+        onChange={(e) =>
+          handleSceneChange('description', e.target.value)
+        }
+        placeholder="Describe what happens in this scene"
+        rows={2}
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Shooting time
+      </label>
+
+      <input
+        required
+        type="time"
+        value={sceneForm.time}
+        onChange={(e) =>
+          handleSceneChange('time', e.target.value)
+        }
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div>
+      <p className="mb-2 text-sm font-medium">
+        Assign cast members
+      </p>
+
+      {cast.length === 0 ? (
+        <p className="text-xs text-stone-500">
+          Add cast members before assigning them to scenes.
+        </p>
+      ) : (
+        <div className="space-y-2 rounded-lg border border-stone-200 bg-white p-3">
+          {cast.map((member) => (
+            <label
+              key={member.id}
+              className="flex cursor-pointer items-center gap-3 text-sm"
+            >
+              <input
+                type="checkbox"
+                checked={sceneForm.castIds.includes(member.id)}
+                onChange={() => toggleSceneCast(member.id)}
+                className="accent-[#D97745]"
+              />
+
+              <span>
+                {member.name}
+                <span className="ml-1 text-xs text-stone-400">
+                  ({member.character})
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+
+    <div className="flex gap-2">
+      <button
+        type="submit"
+        className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-2.5 text-sm text-white hover:bg-stone-700"
+      >
+        <Check size={16} />
+        {editingSceneId ? 'Update scene' : 'Add scene'}
+      </button>
+
+      <button
+        type="button"
+        onClick={resetSceneForm}
+        className="rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm"
+      >
+        Cancel
+      </button>
+    </div>
+  </form>
+)
+
+const renderCastForm = () => (
+  <form
+    onSubmit={handleCastSubmit}
+    className="mt-4 space-y-4 rounded-xl border border-orange-200 bg-orange-50/40 p-4"
+  >
+    <div className="flex items-center justify-between">
+      <h4 className="font-semibold">
+        {editingCastId ? 'Edit cast member' : 'Add cast member'}
+      </h4>
+
+      <button type="button" onClick={resetCastForm}>
+        <X size={18} className="text-stone-500" />
+      </button>
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Actor name
+      </label>
+
+      <input
+        required
+        value={castForm.name}
+        onChange={(e) =>
+          handleCastChange('name', e.target.value)
+        }
+        placeholder="e.g. Emma"
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Character name
+      </label>
+
+      <input
+        required
+        value={castForm.character}
+        onChange={(e) =>
+          handleCastChange('character', e.target.value)
+        }
+        placeholder="e.g. Sarah"
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Individual call time
+      </label>
+
+      <input
+        required
+        type="time"
+        value={castForm.callTime}
+        onChange={(e) =>
+          handleCastChange('callTime', e.target.value)
+        }
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div className="flex gap-2">
+      <button
+        type="submit"
+        className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-2.5 text-sm text-white hover:bg-stone-700"
+      >
+        <Check size={16} />
+        {editingCastId ? 'Update member' : 'Add member'}
+      </button>
+
+      <button
+        type="button"
+        onClick={resetCastForm}
+        className="rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm"
+      >
+        Cancel
+      </button>
+    </div>
+  </form>
+)
+
+return (
+  <div className="min-h-screen bg-[#F8F7F4] text-[#252525]">
+
+    {/* Navigation */}
+    <header className="sticky top-0 z-10 border-b border-stone-200 bg-white/95">
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
+        <div className="flex items-center gap-3">
+          <div className="rounded-xl bg-[#292724] p-2 text-white">
+            <Clapperboard size={22} />
           </div>
 
-          <div className="hidden items-center gap-3 sm:flex">
-            <span className="rounded-full bg-stone-100 px-3 py-1.5 text-xs text-stone-600">
-              Untitled production
-            </span>
-
-            <button className="rounded-lg bg-[#292724] px-4 py-2 text-sm text-white hover:bg-stone-700">
-              Save draft
-            </button>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">
+              Frame2Frame<span className="text-[#D97745]">.</span>
+            </h1>
+            <p className="text-xs text-stone-500">
+              Smart production planning
+            </p>
           </div>
+        </div>
 
-          <button className="sm:hidden">
-            <Menu size={23} />
+        <div className="flex items-center gap-3">
+          <span className="hidden rounded-full bg-stone-100 px-3 py-1.5 text-xs text-stone-600 sm:block">
+            {production.name || 'Untitled production'}
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <main className="mx-auto max-w-7xl px-5 py-8">
+
+      {/* Page heading */}
+      <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#D97745]">
+            Production workspace
+          </p>
+
+          <h2 className="text-3xl font-bold tracking-tight">
+            Create your call sheet
+          </h2>
+
+          <p className="mt-2 text-sm text-stone-500">
+            Plan your shoot, organize your crew and keep everyone in sync.
+          </p>
+        </div>
+
+        <div className="flex gap-2 no-print">
+          <button
+            onClick={handlePrint}
+            className="flex items-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm hover:bg-stone-50"
+          >
+            <Printer size={16} />
+            Print
+          </button>
+
+          <button
+            onClick={() => setShowShareModal(true)}
+            className="flex items-center gap-2 rounded-lg bg-[#D97745] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#bd6437]"
+          >
+            <Share2 size={16} />
+            Share
           </button>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-7xl px-5 py-8">
+      {/* Main layout */}
+      <div className={`grid grid-cols-1 gap-6 ${
+  isReadOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-[1.1fr_0.9fr]'
+}`}>
 
-        {/* Page heading */}
-        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#D97745]">
-              Production workspace
-            </p>
+        {/* Left: Editor */}
+        {!isReadOnly && (
+  <div className="space-y-6 no-print">
 
-            <h2 className="text-3xl font-bold tracking-tight">
-              Create your call sheet
-            </h2>
-
-            <p className="mt-2 text-sm text-stone-500">
-              Plan your shoot, organize your crew and keep everyone in sync.
-            </p>
-          </div>
-
-          <div className="flex gap-2">
-            <button className="flex items-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2.5 text-sm hover:bg-stone-50">
-              <Printer size={16} />
-              Print
-            </button>
-
-            <button className="flex items-center gap-2 rounded-lg bg-[#D97745] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#bd6437]">
-              <Share2 size={16} />
-              Share
-            </button>
-          </div>
-        </div>
-
-        {/* Main layout */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-
-          {/* Editor */}
-          <div className="space-y-6">
-
-            {/* Shoot details */}
-            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-
-              <div className="mb-6 flex items-center gap-3">
-                <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
-                  <CalendarDays size={20} />
-                </div>
-
-                <div>
-                  <h3 className="font-semibold">Shoot details</h3>
-                  <p className="text-xs text-stone-500">
-                    Basic information about your production day
-                  </p>
-                </div>
+          {/* Shoot details */}
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="mb-6 flex items-center gap-3">
+              <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
+                <CalendarDays size={20} />
               </div>
 
-              <div className="space-y-4">
+              <div>
+                <h3 className="font-semibold">Shoot details</h3>
+                <p className="text-xs text-stone-500">
+                  Basic information about your production day
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="mb-2 block text-sm font-medium">
+                  Production name
+                </label>
+
+                <input
+                  value={production.name}
+                  onChange={(e) =>
+                    handleProductionChange('name', e.target.value)
+                  }
+                  placeholder="e.g. The Last Summer"
+                  className="w-full rounded-lg border border-stone-200 px-4 py-3 text-sm outline-none focus:border-[#D97745]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-2 block text-sm font-medium">
-                    Production name
+                    Shoot date
                   </label>
+
                   <input
-                    placeholder="e.g. The Last Summer"
-                    className="w-full rounded-lg border border-stone-200 px-4 py-3 text-sm outline-none focus:border-[#D97745]"
+                    type="date"
+                    value={production.date}
+                    onChange={(e) =>
+                      handleProductionChange('date', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-stone-200 px-3 py-3 text-sm outline-none focus:border-[#D97745]"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-2 block text-sm font-medium">
-                      Shoot date
-                    </label>
-                    <input
-                      type="date"
-                      className="w-full rounded-lg border border-stone-200 px-3 py-3 text-sm outline-none focus:border-[#D97745]"
-                    />
-                  </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium">
+                    General call time
+                  </label>
 
-                  <div>
-                    <label className="mb-2 block text-sm font-medium">
-                      General call time
-                    </label>
-                    <input
-                      type="time"
-                      className="w-full rounded-lg border border-stone-200 px-3 py-3 text-sm outline-none focus:border-[#D97745]"
-                    />
-                  </div>
+                  <input
+                    type="time"
+                    value={production.generalCallTime}
+                    onChange={(e) =>
+                      handleProductionChange('generalCallTime', e.target.value)
+                    }
+                    className="w-full rounded-lg border border-stone-200 px-3 py-3 text-sm outline-none focus:border-[#D97745]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium">
+                  Shooting location
+                </label>
+
+                <div className="relative">
+                  <MapPin
+                    size={17}
+                    className="absolute left-3 top-3.5 text-stone-400"
+                  />
+
+                  <input
+                    value={production.location}
+                    onChange={(e) =>
+                      handleProductionChange('location', e.target.value)
+                    }
+                    placeholder="Enter shoot location"
+                    className="w-full rounded-lg border border-stone-200 py-3 pl-10 pr-4 text-sm outline-none focus:border-[#D97745]"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Scene management */}
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
+                  <Film size={20} />
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium">
-                    Shooting location
-                  </label>
-                  <div className="relative">
-                    <MapPin
-                      size={17}
-                      className="absolute left-3 top-3.5 text-stone-400"
-                    />
-                    <input
-                      placeholder="Enter shoot location"
-                      className="w-full rounded-lg border border-stone-200 py-3 pl-10 pr-4 text-sm outline-none focus:border-[#D97745]"
-                    />
-                  </div>
+                  <h3 className="font-semibold">Scenes</h3>
+                  <p className="text-xs text-stone-500">
+                    Organize your shooting schedule
+                  </p>
                 </div>
               </div>
-            </section>
 
-            {/* Scenes */}
-            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
+                {scenes.length} scenes
+              </span>
+            </div>
 
-              <div className="mb-5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
-                    <Film size={20} />
+            {/* Existing scenes */}
+            <div className="space-y-3">
+              {scenes.length === 0 && !showSceneForm && (
+                <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
+                  <Film className="mx-auto mb-3 text-stone-400" size={28} />
+                  <p className="text-sm font-medium">No scenes added yet</p>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Start building your shooting schedule.
+                  </p>
+                </div>
+              )}
+
+              {scenes.map((scene) => (
+                <div key={scene.id} className="space-y-3">
+                  <div
+                    onClick={() => handleEditScene(scene)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        handleEditScene(scene)
+                      }
+                    }}
+                    className="cursor-pointer rounded-xl border border-stone-200 p-4 transition hover:border-orange-300 hover:bg-orange-50/30 focus:outline-none focus:ring-2 focus:ring-orange-200"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          Scene {scene.number}
+                        </p>
+                        <p className="mt-1 text-sm text-stone-600">
+                          {scene.description}
+                        </p>
+                        <p className="mt-2 flex items-center gap-2 text-xs text-stone-500">
+                          <Clock3 size={13} />
+                          {formatTime(scene.time)}
+                        </p>
+                        <p className="mt-2 text-xs text-stone-500">
+                          Cast:{' '}
+                          {(scene.castIds || [])
+                            .map((id) => cast.find((m) => m.id === id)?.name)
+                            .filter(Boolean)
+                            .join(', ') || 'None assigned'}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 gap-1">
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            handleEditScene(scene)
+                          }}
+                          aria-label="Edit scene"
+                          className="rounded-lg p-2 text-stone-500 hover:bg-stone-100"
+                        >
+                          <Pencil size={16} />
+                        </button>
+
+                        <button
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            handleDeleteScene(scene.id)
+                          }}
+                          aria-label="Delete scene"
+                          className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
                   </div>
+                  {showSceneForm && editingSceneId === scene.id && renderSceneForm()}
+                </div>
+              ))}
+            </div>
 
-                  <div>
-                    <h3 className="font-semibold">Scenes</h3>
-                    <p className="text-xs text-stone-500">
-                      Organize your shooting schedule
-                    </p>
-                  </div>
+            {showSceneForm && !editingSceneId ? (
+              renderSceneForm()
+            ) : !showSceneForm ? (
+              <button
+                onClick={() => setShowSceneForm(true)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-3 text-sm font-medium text-white hover:bg-stone-700"
+              >
+                <Plus size={17} />
+                Add scene
+              </button>
+            ) : null}
+          </section>
+
+          {/* Cast management */}
+          <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
+                  <Users size={20} />
                 </div>
 
-                <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
-                  0 scenes
-                </span>
+                <div>
+                  <h3 className="font-semibold">Cast members</h3>
+                  <p className="text-xs text-stone-500">
+                    Manage actors and reporting times
+                  </p>
+                </div>
               </div>
 
-              <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
-                <Film className="mx-auto mb-3 text-stone-400" size={28} />
-                <p className="text-sm font-medium">No scenes added yet</p>
-                <p className="mt-1 text-xs text-stone-500">
-                  Start building your shooting schedule.
+              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
+                {cast.length} members
+              </span>
+            </div>
+
+            {/* Existing cast */}
+            <div className="space-y-3">
+              {cast.length === 0 && !showCastForm && (
+                <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
+                  <Users className="mx-auto mb-3 text-stone-400" size={28} />
+                  <p className="text-sm font-medium">
+                    No cast members yet
+                  </p>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Add actors and their call times.
+                  </p>
+                </div>
+              )}
+
+              {cast.map((member) => (
+                <div key={member.id} className="space-y-3">
+                  <div
+                    onClick={() => handleEditCast(member)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        handleEditCast(member)
+                      }
+                    }}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-stone-200 p-4 transition hover:border-orange-300 hover:bg-orange-50/30 focus:outline-none focus:ring-2 focus:ring-orange-200"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold">{member.name}</p>
+                      <p className="text-xs text-stone-500">
+                        {member.character} · {formatTime(member.callTime)}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 gap-1">
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleEditCast(member)
+                        }}
+                        aria-label="Edit cast member"
+                        className="rounded-lg p-2 text-stone-500 hover:bg-stone-100"
+                      >
+                        <Pencil size={16} />
+                      </button>
+
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleDeleteCast(member.id)
+                        }}
+                        aria-label="Delete cast member"
+                        className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  {showCastForm && editingCastId === member.id && renderCastForm()}
+                </div>
+              ))}
+            </div>
+
+            {showCastForm && !editingCastId ? (
+              renderCastForm()
+            ) : !showCastForm ? (
+              <button
+                onClick={() => setShowCastForm(true)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-3 text-sm font-medium text-white hover:bg-stone-700"
+              >
+                <Plus size={17} />
+                Add cast member
+              </button>
+            ) : null}
+          </section>
+        </div>
+        )}
+        {/* Right: Schedule checker and live call sheet preview */}
+        <div className="space-y-5">
+          <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm" aria-live="polite">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
+                  <Clock3 size={20} />
+                </div>
+                <div>
+                  <h3 className="font-semibold">Smart Schedule Checker</h3>
+                  <p className="text-xs text-stone-500">Checks your call sheet as you edit it</p>
+                </div>
+              </div>
+              <span className={`rounded-full px-3 py-1 text-xs font-medium ${scheduleIssues.length === 0 ? 'bg-green-50 text-green-700' : errorCount > 0 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                {scheduleIssues.length === 0 ? 'All checks passed' : `${scheduleIssues.length} ${scheduleIssues.length === 1 ? 'issue' : 'issues'} found`}
+              </span>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2 text-xs">
+              <span className="rounded-full bg-red-50 px-3 py-1.5 text-red-700">{errorCount} {errorCount === 1 ? 'error' : 'errors'}</span>
+              <span className="rounded-full bg-amber-50 px-3 py-1.5 text-amber-700">{warningCount} {warningCount === 1 ? 'warning' : 'warnings'}</span>
+            </div>
+
+            {scheduleIssues.length === 0 ? (
+              <div className="mt-4 flex items-start gap-3 rounded-xl bg-green-50 p-3 text-green-800">
+                <CheckCircle2 size={19} className="mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-sm font-semibold">Your schedule looks good.</p>
+                  <p className="mt-1 text-xs text-green-700">No issues were found by the current checks.</p>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2">
+                {scheduleIssues.map((issue) => (
+                  <div key={issue.id} className={`flex items-start gap-3 rounded-xl border p-3 ${issue.severity === 'error' ? 'border-red-100 bg-red-50/70' : 'border-amber-100 bg-amber-50/70'}`}>
+                    {issue.severity === 'error' ? (
+                      <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-600" />
+                    ) : (
+                      <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
+                    )}
+                    <div className="min-w-0">
+                      <p className={`text-sm font-semibold ${issue.severity === 'error' ? 'text-red-800' : 'text-amber-800'}`}>{issue.title}</p>
+                      <p className={`mt-1 text-xs leading-relaxed ${issue.severity === 'error' ? 'text-red-700' : 'text-amber-700'}`}>{issue.message}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <p className="mt-4 text-[11px] leading-relaxed text-stone-400">
+              These are rule-based checks for the same shoot day. They do not account for travel, preparation time or scenes scheduled after midnight.
+            </p>
+          </section>
+
+          <CallSheetPreview
+            production={production}
+            scenes={scenes}
+            cast={cast}
+          />
+        </div>
+
+      </div>
+    </main>
+
+    {/* Share Modal */}
+    {showShareModal && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+
+          <div className="mb-5 flex items-center justify-between">
+            <h3 className="text-lg font-semibold">
+              Share your call sheet
+            </h3>
+
+            <button onClick={() => setShowShareModal(false)}>
+              <X size={20} />
+            </button>
+          </div>
+
+          <p className="mb-4 text-sm text-stone-500">
+            Choose how people can access your call sheet.
+          </p>
+
+          <div className="space-y-3">
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-4">
+              <input
+                type="radio"
+                name="permission"
+                value="view"
+                checked={sharePermission === 'view'}
+                onChange={() => setSharePermission('view')}
+                className="mt-1 accent-[#D97745]"
+              />
+
+              <div>
+                <p className="font-medium">Read-only access</p>
+                <p className="text-xs text-stone-500">
+                  People can view the call sheet but cannot edit it.
                 </p>
-
-                <button className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#292724] px-4 py-2.5 text-sm text-white">
-                  <Plus size={16} />
-                  Add first scene
-                </button>
               </div>
-            </section>
+            </label>
 
-            {/* Cast */}
-            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-4">
+              <input
+                type="radio"
+                name="permission"
+                value="edit"
+                checked={sharePermission === 'edit'}
+                onChange={() => setSharePermission('edit')}
+                className="mt-1 accent-[#D97745]"
+              />
 
-              <div className="mb-5 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
-                    <Users size={20} />
-                  </div>
-
-                  <div>
-                    <h3 className="font-semibold">Cast members</h3>
-                    <p className="text-xs text-stone-500">
-                      Manage actors and reporting times
-                    </p>
-                  </div>
-                </div>
-
-                <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
-                  0 members
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
-                <Users className="mx-auto mb-3 text-stone-400" size={28} />
-                <p className="text-sm font-medium">No cast members yet</p>
-                <p className="mt-1 text-xs text-stone-500">
-                  Add your actors and their call times.
+              <div>
+                <p className="font-medium">Edit access</p>
+                <p className="text-xs text-stone-500">
+                  People can edit their own copy of the call sheet.
                 </p>
-
-                <button className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#292724] px-4 py-2.5 text-sm text-white">
-                  <Plus size={16} />
-                  Add cast member
-                </button>
               </div>
-            </section>
+            </label>
 
           </div>
 
-          {/* Call sheet preview */}
-          <div className="space-y-5">
+          <div className="mt-6 flex gap-3">
+            <button
+              onClick={() => setShowShareModal(false)}
+              className="flex-1 rounded-lg border border-stone-300 px-4 py-3 text-sm"
+            >
+              Cancel
+            </button>
 
-            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
-
-              <div className="mb-6 flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#D97745]">
-                    Live preview
-                  </p>
-                  <h3 className="mt-1 text-lg font-bold">
-                    Your call sheet
-                  </h3>
-                </div>
-
-                <span className="rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-500">
-                  Preview
-                </span>
-              </div>
-
-              <div className="border border-stone-200 p-5">
-
-                <div className="border-b-2 border-[#292724] pb-4">
-                  <div className="flex items-center gap-2">
-                    <Clapperboard size={19} />
-                    <span className="text-sm font-bold tracking-widest">
-                      FRAME2FRAME
-                    </span>
-                  </div>
-
-                  <h2 className="mt-5 text-2xl font-black uppercase tracking-tight">
-                    Untitled Production
-                  </h2>
-
-                  <p className="mt-1 text-xs text-stone-500">
-                    DAILY PRODUCTION CALL SHEET
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 border-b border-stone-200 py-5">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase text-stone-400">
-                      Shoot date
-                    </p>
-                    <p className="mt-1 text-sm font-medium">Not selected</p>
-                  </div>
-
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase text-stone-400">
-                      General call
-                    </p>
-                    <p className="mt-1 text-sm font-medium">--:--</p>
-                  </div>
-
-                  <div className="col-span-2">
-                    <p className="text-[10px] font-semibold uppercase text-stone-400">
-                      Location
-                    </p>
-                    <p className="mt-1 text-sm font-medium">Not specified</p>
-                  </div>
-                </div>
-
-                <div className="border-b border-stone-200 py-5">
-                  <h4 className="text-xs font-bold uppercase tracking-wider">
-                    Shooting schedule
-                  </h4>
-
-                  <div className="py-9 text-center">
-                    <Film className="mx-auto mb-2 text-stone-300" size={25} />
-                    <p className="text-xs text-stone-400">
-                      Scenes will appear here
-                    </p>
-                  </div>
-                </div>
-
-                <div className="py-5">
-                  <h4 className="text-xs font-bold uppercase tracking-wider">
-                    Cast call times
-                  </h4>
-
-                  <div className="py-9 text-center">
-                    <Users className="mx-auto mb-2 text-stone-300" size={25} />
-                    <p className="text-xs text-stone-400">
-                      Cast members will appear here
-                    </p>
-                  </div>
-                </div>
-
-                <div className="border-t border-stone-200 pt-4 text-center">
-                  <p className="text-[10px] tracking-wide text-stone-400">
-                    PREPARED WITH FRAME2FRAME
-                  </p>
-                </div>
-
-              </div>
-
-              <div className="mt-5 rounded-xl bg-orange-50 p-4">
-                <div className="flex items-center gap-2 text-[#B65E32]">
-                  <Sparkles size={17} />
-                  <span className="text-sm font-semibold">
-                    Smart scheduling
-                  </span>
-                </div>
-
-                <p className="mt-2 text-xs leading-5 text-stone-600">
-                  Add your scenes and cast to check your schedule for
-                  potential conflicts before sharing.
-                </p>
-
-                <button className="mt-3 flex items-center gap-1 text-xs font-semibold text-[#B65E32]">
-                  Schedule checker
-                  <ChevronRight size={14} />
-                </button>
-              </div>
-
-            </section>
+            <button
+              onClick={handleShare}
+              className="flex-1 rounded-lg bg-[#D97745] px-4 py-3 text-sm font-medium text-white"
+            >
+              <Share2 size={16} className="mr-2 inline" />
+              Generate link
+            </button>
           </div>
 
         </div>
-      </main>
-    </div>
+      </div>
+    )}
+    
+     </div>
+
   )
 }
 

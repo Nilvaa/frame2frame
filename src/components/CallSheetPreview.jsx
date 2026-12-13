@@ -1,0 +1,282 @@
+
+import {
+  Clapperboard,
+  Film,
+  Users,
+  MapPin,
+  CalendarDays,
+  Clock3,
+} from 'lucide-react'
+
+// Format date for display
+function formatDate(date) {
+  if (!date) return 'Not selected'
+
+  const parsed = new Date(`${date}T00:00:00`)
+
+  if (Number.isNaN(parsed.getTime())) return 'Not selected'
+
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+// Convert 24-hour time into 12-hour display
+function formatTime(time) {
+  if (!time) return '--:--'
+
+  const [hours, minutes] = time.split(':').map(Number)
+
+  if (
+    !Number.isInteger(hours) ||
+    !Number.isInteger(minutes) ||
+    hours < 0 ||
+    hours > 23 ||
+    minutes < 0 ||
+    minutes > 59
+  ) {
+    return '--:--'
+  }
+
+  const period = hours >= 12 ? 'PM' : 'AM'
+  const displayHours = hours % 12 || 12
+
+  return `${displayHours}:${String(minutes).padStart(2, '0')} ${period}`
+}
+
+function CallSheetPreview({ production, scenes, cast }) {
+  // Create a lookup for finding cast members by ID
+  const castMap = new Map(
+    cast.map((member) => [member.id, member])
+  )
+
+  // Sort scenes by shooting time
+  const sortedScenes = [...scenes].sort((a, b) =>
+    (a.time || '99:99').localeCompare(b.time || '99:99')
+  )
+
+  // Sort cast by individual reporting time
+  const sortedCast = [...cast].sort((a, b) =>
+    (a.callTime || '99:99').localeCompare(b.callTime || '99:99')
+  )
+
+  return (
+    <section
+      id="call-sheet-preview"
+      className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
+    >
+      {/* Preview heading */}
+      <div className="mb-6 flex items-center justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#D97745]">
+            Live preview
+          </p>
+
+          <h3 className="mt-1 text-lg font-bold">
+            Your call sheet
+          </h3>
+        </div>
+
+        <span className="rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-500">
+          Preview
+        </span>
+      </div>
+
+      {/* Call sheet document */}
+      <div className="border border-stone-200 p-4 sm:p-5">
+
+        {/* Document header */}
+        <div className="border-b-2 border-[#292724] pb-5">
+          <div className="flex items-center gap-2">
+            <Clapperboard size={20} />
+
+            <span className="text-sm font-bold tracking-widest">
+              FRAME2FRAME
+            </span>
+          </div>
+
+          <h2 className="mt-5 break-words text-2xl font-black uppercase tracking-tight">
+            {production.name || 'Untitled Production'}
+          </h2>
+
+          <p className="mt-1 text-xs font-medium tracking-wider text-stone-500">
+            DAILY PRODUCTION CALL SHEET
+          </p>
+        </div>
+
+        {/* Production information */}
+        <div className="grid grid-cols-2 gap-4 border-b border-stone-200 py-5">
+
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              Shoot date
+            </p>
+
+            <p className="mt-1 text-sm font-semibold">
+              {formatDate(production.date)}
+            </p>
+          </div>
+
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              General call
+            </p>
+
+            <p className="mt-1 text-sm font-semibold">
+              {formatTime(production.generalCallTime)}
+            </p>
+          </div>
+
+          <div className="col-span-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              Shooting location
+            </p>
+
+            <p className="mt-1 flex items-center gap-2 text-sm font-semibold">
+              <MapPin size={14} className="text-[#D97745]" />
+              {production.location || 'Not specified'}
+            </p>
+          </div>
+        </div>
+
+        {/* Shooting schedule */}
+        <div className="border-b border-stone-200 py-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Film size={16} />
+
+            <h4 className="text-xs font-bold uppercase tracking-wider">
+              Shooting schedule
+            </h4>
+          </div>
+
+          {sortedScenes.length === 0 ? (
+            <div className="py-8 text-center">
+              <Film className="mx-auto mb-2 text-stone-300" size={26} />
+
+              <p className="text-sm text-stone-500">
+                No scenes added yet
+              </p>
+
+              <p className="mt-1 text-xs text-stone-400">
+                Your shooting schedule will appear here.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {sortedScenes.map((scene) => {
+                const assignedCast = (scene.castIds || [])
+                  .map((id) => castMap.get(id))
+                  .filter(Boolean)
+
+                return (
+                  <div
+                    key={scene.id}
+                    className="border-l-2 border-[#D97745] pl-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold">
+                          Scene {scene.number}
+                        </p>
+
+                        <p className="mt-1 text-sm text-stone-600">
+                          {scene.description || 'No description'}
+                        </p>
+                      </div>
+
+                      <span className="whitespace-nowrap rounded-md bg-orange-50 px-2 py-1 text-xs font-semibold text-[#B65E32]">
+                        {formatTime(scene.time)}
+                      </span>
+                    </div>
+
+                    <p className="mt-2 text-xs text-stone-500">
+                      Cast:{' '}
+                      {assignedCast.length > 0
+                        ? assignedCast
+                            .map((member) => member.name)
+                            .join(', ')
+                        : 'No cast assigned'}
+                    </p>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Cast reporting times */}
+        <div className="py-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Users size={16} />
+
+            <h4 className="text-xs font-bold uppercase tracking-wider">
+              Cast call times
+            </h4>
+          </div>
+
+          {sortedCast.length === 0 ? (
+            <div className="py-8 text-center">
+              <Users className="mx-auto mb-2 text-stone-300" size={26} />
+
+              <p className="text-sm text-stone-500">
+                No cast members added yet
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {sortedCast.map((member) => (
+                <div
+                  key={member.id}
+                  className="flex items-center justify-between gap-3 border-b border-stone-100 pb-3 last:border-0"
+                >
+                  <div>
+                    <p className="text-sm font-semibold">
+                      {member.name}
+                    </p>
+
+                    <p className="mt-0.5 text-xs text-stone-500">
+                      {member.character}
+                    </p>
+                  </div>
+
+                  <span className="whitespace-nowrap rounded-md bg-stone-100 px-3 py-1.5 text-xs font-semibold">
+                    {formatTime(member.callTime)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Document footer */}
+        <div className="border-t border-stone-200 pt-4 text-center">
+          <p className="text-[10px] font-medium tracking-wider text-stone-400">
+            PREPARED WITH FRAME2FRAME
+          </p>
+        </div>
+
+      </div>
+
+      {/* Summary */}
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="rounded-lg bg-stone-50 p-3">
+          <p className="text-xs text-stone-500">Total scenes</p>
+          <p className="mt-1 text-xl font-bold">
+            {scenes.length}
+          </p>
+        </div>
+
+        <div className="rounded-lg bg-stone-50 p-3">
+          <p className="text-xs text-stone-500">Cast members</p>
+          <p className="mt-1 text-xl font-bold">
+            {cast.length}
+          </p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export default CallSheetPreview

@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import {
   Clapperboard,
   CalendarDays,
-  MapPin,
+  Sparkles,
   Clock3,
   Plus,
   Film,
@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   Megaphone,
 } from 'lucide-react'
+
+import ScreenplayImporter from './components/ScreenplayImporter'
 
 import CallSheetPreview from './components/CallSheetPreview'
 
@@ -56,6 +58,7 @@ const normalizeSavedData = (data) => {
     scenes: data.scenes.map((scene) => ({
       ...scene,
       shootDayId: scene.shootDayId || fallbackShootDayId,
+      notes: scene.notes || '',
     })),
     cast: data.cast.map((member) => ({
       ...member,
@@ -233,6 +236,8 @@ const getScheduleIssues = (production, scenes, cast, shootDayId) => {
 
 function App() {
   // Restore production details
+
+
   const [production, setProduction] = useState(() => {
     if (window.location.hash.startsWith('#call-sheet=')) {
       return
@@ -318,10 +323,54 @@ const [announcements, setAnnouncements] = useState(
   const [sceneForm, setSceneForm] = useState({
     number: '',
     description: '',
+    notes: '',
     time: '',
     castIds: [],
     shootDayId: selectedShootDayId || 'shoot-day-1',
   })
+
+const [showScreenplayImporter, setShowScreenplayImporter] = useState(false)
+
+
+const handleImportScenes = (importedScenes) => {
+  setScenes((previousScenes) => {
+    // Find the highest existing numeric scene number.
+    const existingNumbers = previousScenes
+      .map((scene) => Number(scene.number))
+      .filter((number) => Number.isInteger(number) && number > 0)
+
+    let nextNumber = Math.max(0, ...existingNumbers) + 1
+
+    // Assign new numbers without changing existing scenes.
+    const newScenes = importedScenes.map((scene) => {
+      const assignedNumber = String(nextNumber++)
+
+      return {
+        id: crypto.randomUUID(),
+        number: assignedNumber,
+        screenplaySceneNumber: scene.scene_number || '',
+        description: scene.description || scene.heading || '',
+        notes: scene.notes || '',
+        time: '',
+        castIds: [],
+        shootDayId: selectedShootDayId,
+
+        heading: scene.heading || '',
+        interiorExterior: scene.interior_exterior || '',
+        location: scene.location || '',
+        timeOfDay: scene.time_of_day || '',
+        characters: Array.isArray(scene.characters)
+          ? scene.characters
+          : [],
+      }
+    })
+
+    return [...previousScenes, ...newScenes]
+  })
+
+  setShowScreenplayImporter(false)
+}
+
 
 
 const [announcementTitle, setAnnouncementTitle] = useState('')
@@ -329,6 +378,8 @@ const [announcementMessage, setAnnouncementMessage] = useState('')
 const [announcementPriority, setAnnouncementPriority] = useState('normal')
 const [announcementScope, setAnnouncementScope] = useState('day')
 const [editingAnnouncementId, setEditingAnnouncementId] = useState(null)
+
+
 const handleAnnouncementSubmit = (e) => {
   e.preventDefault()
 
@@ -425,6 +476,7 @@ const handleDeleteAnnouncement = (id) => {
     setSceneForm({
       number: '',
       description: '',
+      notes: '',
       time: '',
       castIds: [],
       shootDayId: selectedShootDayId,
@@ -471,6 +523,7 @@ const handleDeleteAnnouncement = (id) => {
     setSceneForm({
       number: scene.number,
       description: scene.description,
+      notes: scene.notes || '',
       time: scene.time,
       castIds: scene.castIds || [],
       shootDayId: scene.shootDayId || shootDays[0]?.id || 'shoot-day-1',
@@ -671,6 +724,19 @@ const renderSceneForm = () => (
           handleSceneChange('description', e.target.value)
         }
         placeholder="Describe what happens in this scene"
+        rows={2}
+        className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Scene-specific notes <span className="font-normal text-stone-400">(optional)</span>
+      </label>
+      <textarea
+        value={sceneForm.notes}
+        onChange={(e) => handleSceneChange('notes', e.target.value)}
+        placeholder="Special instructions, props, costumes, effects, or setup notes"
         rows={2}
         className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#D97745]"
       />
@@ -1050,9 +1116,7 @@ return (
       </div>
     </div>
 
-    <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
-      {announcements.length} announcements
-    </span>
+   
   </div>
 
   <form onSubmit={handleAnnouncementSubmit} className="space-y-4">
@@ -1214,23 +1278,34 @@ return (
           {/* Scene management */}
           <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
             <div className="mb-5 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
-                  <Film size={20} />
-                </div>
+  <div className="flex items-center gap-3">
+    <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
+      <Film size={20} />
+    </div>
 
-                <div>
-                  <h3 className="font-semibold">Scenes</h3>
-                  <p className="text-xs text-stone-500">
-                    Organize your shooting schedule
-                  </p>
-                </div>
-              </div>
+    <div>
+      <h3 className="font-semibold">Scenes</h3>
+      <p className="text-xs text-stone-500">
+        Organize your shooting schedule
+      </p>
+    </div>
+  </div>
 
-              <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
-                {selectedDayScenes.length} scenes
-              </span>
-            </div>
+  <div className="flex items-center gap-2">
+    <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
+      {selectedDayScenes.length} scenes
+    </span>
+
+    <button
+      type="button"
+      onClick={() => setShowScreenplayImporter(true)}
+      className="flex items-center gap-2 rounded-lg bg-[#D97745] px-3 py-2 text-xs font-semibold text-white hover:bg-[#bd6437]"
+    >
+      <Sparkles size={15} />
+      AI Scene Import
+    </button>
+  </div>
+</div>
 
             {/* Existing scenes */}
             <div className="space-y-3">
@@ -1266,6 +1341,12 @@ return (
                         <p className="mt-1 text-sm text-stone-600">
                           {scene.description}
                         </p>
+                        {scene.notes?.trim() && (
+                          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-stone-600">
+                            <span className="font-semibold text-stone-700">Scene notes: </span>
+                            {scene.notes}
+                          </p>
+                        )}
                         <p className="mt-2 flex items-center gap-2 text-xs text-stone-500">
                           <Clock3 size={13} />
                           {formatTime(scene.time)}
@@ -1566,6 +1647,12 @@ return (
         </div>
       </div>
     )}
+    {showScreenplayImporter && (
+  <ScreenplayImporter
+    onClose={() => setShowScreenplayImporter(false)}
+    onImport={handleImportScenes}
+  />
+)}
     
      </div>
 

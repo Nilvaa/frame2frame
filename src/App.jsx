@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   AlertCircle,
   CheckCircle2,
+  Megaphone,
 } from 'lucide-react'
 
 import CallSheetPreview from './components/CallSheetPreview'
@@ -35,7 +36,8 @@ const loadSavedData = () => {
       const decoded = LZString.decompressFromEncodedURIComponent(compressed)
 
       const parsed = decoded ? JSON.parse(decoded) : null
-
+    console.log('DATA RESTORED FROM SHARE LINK:', parsed)
+console.log('ANNOUNCEMENTS RESTORED:', parsed?.announcements)
       // 3. Validate the shared data
       if (
         parsed &&
@@ -43,7 +45,12 @@ const loadSavedData = () => {
         Array.isArray(parsed.scenes) &&
         Array.isArray(parsed.cast)
       ) {
-        return parsed
+        return {
+  ...parsed,
+  announcements: Array.isArray(parsed.announcements)
+    ? parsed.announcements
+    : [],
+}
       }
     }
 
@@ -60,7 +67,12 @@ const loadSavedData = () => {
       Array.isArray(parsed.scenes) &&
       Array.isArray(parsed.cast)
     ) {
-      return parsed
+      return {
+  ...parsed,
+  announcements: Array.isArray(parsed.announcements)
+    ? parsed.announcements
+    : [],
+}
     }
 
     return null
@@ -223,23 +235,27 @@ function App() {
     return Array.isArray(saved?.cast) ? saved.cast : []
   })
 
-  // Automatically save all production data
+  // Announcements state — declare BEFORE useEffect
+const [announcements, setAnnouncements] = useState(
+  () => loadSavedData()?.announcements || []
+)
+
+  // Save production details, scenes, cast and announcements whenever they change.
+  // Keep this as the single persistence effect to avoid duplicate writes.
   useEffect(() => {
     const dataToSave = {
       production,
       scenes,
       cast,
+      announcements,
     }
 
     try {
-      localStorage.setItem(
-        'frame2frame_data',
-        JSON.stringify(dataToSave)
-      )
+      localStorage.setItem('frame2frame_data', JSON.stringify(dataToSave))
     } catch (error) {
       console.error('Failed to save production data:', error)
     }
-  }, [production, scenes, cast])
+  }, [production, scenes, cast, announcements])
 
   // 4. Scene form state
   const [sceneForm, setSceneForm] = useState({
@@ -248,6 +264,54 @@ function App() {
     time: '',
     castIds: [],
   })
+
+
+const [announcementTitle, setAnnouncementTitle] = useState('')
+const [announcementMessage, setAnnouncementMessage] = useState('')
+const [announcementPriority, setAnnouncementPriority] = useState('normal')
+const [editingAnnouncementId, setEditingAnnouncementId] = useState(null)
+const handleAnnouncementSubmit = (e) => {
+  e.preventDefault()
+
+  if (!announcementTitle.trim() || !announcementMessage.trim()) {
+    return
+  }
+
+  const announcement = {
+    id: editingAnnouncementId || crypto.randomUUID(),
+    title: announcementTitle.trim(),
+    message: announcementMessage.trim(),
+    priority: announcementPriority,
+  }
+
+  if (editingAnnouncementId) {
+    setAnnouncements((prev) =>
+      prev.map((item) =>
+        item.id === editingAnnouncementId ? announcement : item
+      )
+    )
+  } else {
+    setAnnouncements((prev) => [...prev, announcement])
+  }
+
+  setAnnouncementTitle('')
+  setAnnouncementMessage('')
+  setAnnouncementPriority('normal')
+  setEditingAnnouncementId(null)
+}
+
+const handleEditAnnouncement = (announcement) => {
+  setAnnouncementTitle(announcement.title)
+  setAnnouncementMessage(announcement.message)
+  setAnnouncementPriority(announcement.priority)
+  setEditingAnnouncementId(announcement.id)
+}
+
+const handleDeleteAnnouncement = (id) => {
+  setAnnouncements((prev) =>
+    prev.filter((item) => item.id !== id)
+  )
+}
 
   const [editingSceneId, setEditingSceneId] = useState(null)
   const [showSceneForm, setShowSceneForm] = useState(false)
@@ -451,14 +515,15 @@ function App() {
 
   const handleShare = async () => {
     const shareData = {
+      
       production,
       scenes,
       cast,
+      announcements,
       permission: sharePermission,
     }
 
-  
-
+    console.log('ANNOUNCEMENTS BEFORE SHARING:', shareData.announcements)
 
   const compressed = LZString.compressToEncodedURIComponent(
     JSON.stringify(shareData)
@@ -806,6 +871,7 @@ return (
                   <input
                     type="date"
                     value={production.date}
+                    min={new Date().toISOString().split('T')[0]}
                     onChange={(e) =>
                       handleProductionChange('date', e.target.value)
                     }
@@ -852,6 +918,161 @@ return (
               </div>
             </div>
           </section>
+
+{/* Production Announcements */}
+<section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+
+  <div className="mb-5 flex items-center justify-between">
+    <div className="flex items-center gap-3">
+      <div className="rounded-xl bg-orange-50 p-3">
+        <Megaphone className="text-[#D97745]" size={22} />
+      </div>
+
+      <div>
+        <h3 className="font-bold text-lg">
+          Production Announcements
+        </h3>
+        <p className="text-sm text-stone-500">
+          Important updates for cast and crew
+        </p>
+      </div>
+    </div>
+
+    <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
+      {announcements.length} announcements
+    </span>
+  </div>
+
+  <form onSubmit={handleAnnouncementSubmit} className="space-y-4">
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Announcement title
+      </label>
+
+      <input
+        value={announcementTitle}
+        onChange={(e) => setAnnouncementTitle(e.target.value)}
+        placeholder="e.g. Lunch break update"
+        className="w-full rounded-lg border border-stone-200 p-3 outline-none focus:border-[#D97745]"
+        required
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Message
+      </label>
+
+      <textarea
+        value={announcementMessage}
+        onChange={(e) => setAnnouncementMessage(e.target.value)}
+        placeholder="Write your announcement..."
+        rows={3}
+        className="w-full rounded-lg border border-stone-200 p-3 outline-none focus:border-[#D97745]"
+        required
+      />
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-medium">
+        Priority
+      </label>
+
+      <select
+        value={announcementPriority}
+        onChange={(e) => setAnnouncementPriority(e.target.value)}
+        className="w-full rounded-lg border border-stone-200 p-3"
+      >
+        <option value="normal">Normal</option>
+        <option value="important">Important</option>
+      </select>
+    </div>
+
+    <button
+      type="submit"
+      className="w-full rounded-lg bg-[#292724] px-4 py-3 font-medium text-white"
+    >
+      {editingAnnouncementId ? 'Update announcement' : '+ Add announcement'}
+    </button>
+
+    {editingAnnouncementId && (
+      <button
+        type="button"
+        onClick={() => {
+          setEditingAnnouncementId(null)
+          setAnnouncementTitle('')
+          setAnnouncementMessage('')
+          setAnnouncementPriority('normal')
+        }}
+        className="w-full rounded-lg border border-stone-300 p-2"
+      >
+        Cancel editing
+      </button>
+    )}
+
+  </form>
+
+  <div className="mt-5 space-y-3">
+
+    {announcements.map((item) => (
+      <div
+        key={item.id}
+        className={`rounded-xl border p-4 ${
+          item.priority === 'important'
+            ? 'border-red-200 bg-red-50'
+            : 'border-stone-200 bg-stone-50'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+
+          <div>
+            <div className="flex items-center gap-2">
+              <Megaphone size={16} />
+
+              <h4 className="font-semibold">
+                {item.title}
+              </h4>
+
+              {item.priority === 'important' && (
+                <span className="text-xs font-semibold text-red-600">
+                  IMPORTANT
+                </span>
+              )}
+            </div>
+
+            <p className="mt-2 text-sm text-stone-600">
+              {item.message}
+            </p>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => handleEditAnnouncement(item)}
+              className="text-stone-500 hover:text-black"
+              aria-label="Edit announcement"
+            >
+              <Pencil size={17} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleDeleteAnnouncement(item.id)}
+              className="text-red-500"
+              aria-label="Delete announcement"
+            >
+              <Trash2 size={17} />
+            </button>
+          </div>
+
+        </div>
+      </div>
+    ))}
+
+  </div>
+
+</section>
 
           {/* Scene management */}
           <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
@@ -1121,6 +1342,7 @@ return (
             production={production}
             scenes={scenes}
             cast={cast}
+            announcements={announcements}
           />
         </div>
 

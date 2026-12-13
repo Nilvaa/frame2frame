@@ -26,3 +26,189 @@ button, input, textarea, select {
 button {
   cursor: pointer;
 }
+
+
+/* =========================================
+   PRINT LAYOUT DEFAULT
+========================================= */
+
+.print-only-sheet {
+  display: none;
+}
+
+
+/* =========================================
+   A4 PRINT STYLES
+========================================= */
+
+
+@media print {
+
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    background: white !important;
+  }
+
+  /* Keep only the path leading to the print sheet */
+  body *:not(:has(.print-only-sheet)):not(.print-only-sheet):not(.print-only-sheet *) {
+    display: none !important;
+  }
+
+  /* Remove layout effects from parent containers */
+  body *:has(.print-only-sheet) {
+    display: contents !important;
+    position: static !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Display the actual print sheet */
+  .print-only-sheet {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+    color: #222 !important;
+    font-family: Arial, sans-serif;
+    font-size: 9px;
+    visibility: visible !important;
+  }
+
+  .print-only-sheet * {
+    visibility: visible !important;
+  }
+
+  .print-header {
+    display: block !important;
+    border-bottom: 2px solid #222;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+
+  .print-brand {
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    margin-bottom: 12px;
+  }
+
+  .print-header h1 {
+    font-size: 20px;
+    font-weight: 800;
+    text-transform: uppercase;
+    margin: 0 0 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .print-header p {
+    font-size: 9px;
+    color: #666;
+    margin: 0;
+    letter-spacing: 1px;
+  }
+
+  .print-details {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid #ccc;
+  }
+
+  .print-details div {
+    display: flex !important;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .print-details strong {
+    font-size: 8px;
+    color: #888;
+  }
+
+  .print-details span {
+    font-size: 10px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .print-section-title {
+    display: block !important;
+    font-size: 10px;
+    font-weight: bold;
+    margin: 13px 0 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-announcements,
+  .print-announcement {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-table {
+    display: table !important;
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8px;
+  }
+
+  .print-table thead {
+    display: table-header-group !important;
+  }
+
+  .print-table tbody {
+    display: table-row-group !important;
+  }
+
+  .print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-table th,
+  .print-table td {
+    padding: 6px;
+    border: 1px solid #ccc;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .print-table th {
+    background: #f1f1f1 !important;
+    font-weight: bold;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-footer {
+    display: block !important;
+    margin-top: 14px;
+    padding-top: 8px;
+    border-top: 1px solid #ccc;
+    text-align: center;
+    color: #888;
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+}

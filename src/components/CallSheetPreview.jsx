@@ -1,519 +1,294 @@
 import {
-    Clapperboard,
-    Film,
-    Users,
-    MapPin,
-    Megaphone,
+  Film,
+  Users,
+  MapPin,
+  Megaphone,
+  CheckCircle2,
+  AlertTriangle,
+  AlertCircle,
 } from 'lucide-react'
 
-// Format date for display
 function formatDate(date) {
-    if (!date) return 'Not selected'
-
-    const parsed = new Date(`${date}T00:00:00`)
-
-    if (Number.isNaN(parsed.getTime())) return 'Not selected'
-
-    return parsed.toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-    })
+  if (!date) return 'Not selected'
+  const parsed = new Date(`${date}T00:00:00`)
+  if (Number.isNaN(parsed.getTime())) return 'Not selected'
+  return parsed.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  })
 }
 
-// Convert 24-hour time into 12-hour display
 function formatTime(time) {
-    if (!time) return '--:--'
-
-    const [hours, minutes] = time.split(':').map(Number)
-
-    if (
-        !Number.isInteger(hours) ||
-        !Number.isInteger(minutes) ||
-        hours < 0 ||
-        hours > 23 ||
-        minutes < 0 ||
-        minutes > 59
-    ) {
-        return '--:--'
-    }
-
-    const period = hours >= 12 ? 'PM' : 'AM'
-    const displayHours = hours % 12 || 12
-
-    return `${displayHours}:${String(minutes).padStart(2, '0')} ${period}`
+  if (!time) return '--:--'
+  const [hours, minutes] = time.split(':').map(Number)
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) ||
+      hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return '--:--'
+  const period = hours >= 12 ? 'PM' : 'AM'
+  return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${period}`
 }
 
-function CallSheetPreview({ production, scenes, cast, announcements = [], shootDayId }) {
-
-
-
-    // Create cast lookup
-    const castMap = new Map(
-        cast.map((member) => [member.id, member])
-    )
-
-    // Sort scenes by shooting time
-    const sortedScenes = [...scenes].sort((a, b) =>
-        (a.time || '99:99').localeCompare(b.time || '99:99')
-    )
-
-    // Keep cast reporting times specific to the selected shooting day.
-    const getCastCallTime = (member) => member.callTimes?.[shootDayId] || ''
-    const dayCastIds = new Set(scenes.flatMap((scene) => scene.castIds || []))
-    const dayCast = cast.filter((member) => dayCastIds.has(member.id))
-    const sortedCast = [...dayCast].sort((a, b) =>
-        (getCastCallTime(a) || '99:99').localeCompare(getCastCallTime(b) || '99:99')
-    )
-
-    return (
-        <>
-            {/* ================================= */}
-            {/* NORMAL WEBSITE PREVIEW */}
-            {/* ================================= */}
-
-            <section
-                id="call-sheet-preview"
-                className="screen-preview rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
-            >
-
-                {/* Preview heading */}
-                <div className="mb-6 flex items-center justify-between">
-                    <div>
-                        <p className="text-xs font-semibold uppercase tracking-wider text-[#D97745]">
-                            Live preview
-                        </p>
-
-                        <h3 className="mt-1 text-lg font-bold">
-                            Your call sheet
-                        </h3>
-                    </div>
-
-                    <span className="rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-500">
-                        Preview
-                    </span>
-                </div>
-
-                {/* Call sheet document */}
-                <div className="border border-stone-200 p-4 sm:p-5">
-
-                    {/* Document header */}
-                    <div className="border-b-2 border-[#292724] pb-5">
-                        <div className="flex items-center gap-2">
-                            <Clapperboard size={20} />
-
-                            <span className="text-sm font-bold tracking-widest">
-                                FRAME2FRAME
-                            </span>
-                        </div>
-
-                        <h2 className="mt-5 break-words text-2xl font-black uppercase tracking-tight">
-                            {production.name || 'Untitled Production'}
-                        </h2>
-
-                        <p className="mt-1 text-xs font-medium tracking-wider text-stone-500">
-                            DAILY PRODUCTION CALL SHEET
-                        </p>
-                    </div>
-
-                    {/* Production information */}
-                    <div className="grid grid-cols-2 gap-4 border-b border-stone-200 py-5">
-
-                        <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                                Shoot date
-                            </p>
-
-                            <p className="mt-1 text-sm font-semibold">
-                                {formatDate(production.date)}
-                            </p>
-                        </div>
-
-                        <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                                General call
-                            </p>
-
-                            <p className="mt-1 text-sm font-semibold">
-                                {formatTime(production.generalCallTime)}
-                            </p>
-                        </div>
-
-                        <div className="col-span-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
-                                Shooting location
-                            </p>
-
-                            <p className="mt-1 flex items-center gap-2 text-sm font-semibold">
-                                <MapPin size={14} className="text-[#D97745]" />
-                                {production.location || 'Not specified'}
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Production Announcements */}
-                    {announcements.length > 0 && (
-                        <div className="border-b border-stone-200 py-5">
-                            <div className="mb-3 flex items-center gap-2">
-                                <Megaphone size={16} />
-                                <h4 className="text-xs font-bold uppercase tracking-wider">
-                                    Production Announcements
-                                </h4>
-                            </div>
-
-                            <div className="space-y-3">
-                                {announcements.map((item) => (
-                                    <div
-                                        key={item.id}
-                                        className={`border-l-2 pl-3 ${item.priority === 'important'
-                                                ? 'border-red-500'
-                                                : 'border-[#D97745]'
-                                            }`}
-                                    >
-                                        <p className="text-sm font-bold">
-                                            {item.title}
-                                            {item.priority === 'important' && ' - IMPORTANT'}
-                                        </p>
-                                        <p className="mt-1 text-sm text-stone-600">{item.message}</p>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Shooting schedule */}
-                    <div className="border-b border-stone-200 py-5">
-
-                        <div className="mb-4 flex items-center gap-2">
-                            <Film size={16} />
-
-                            <h4 className="text-xs font-bold uppercase tracking-wider">
-                                Shooting schedule
-                            </h4>
-                        </div>
-
-                        {sortedScenes.length === 0 ? (
-                            <p className="py-6 text-center text-sm text-stone-500">
-                                No scenes added yet
-                            </p>
-                        ) : (
-                            <div className="space-y-4">
-
-                                {sortedScenes.map((scene) => {
-                                    const assignedCast = (scene.castIds || [])
-                                        .map((id) => castMap.get(id))
-                                        .filter(Boolean)
-
-                                    return (
-                                        <div
-                                            key={scene.id}
-                                            className="border-l-2 border-[#D97745] pl-3"
-                                        >
-
-                                            <div className="flex flex-wrap items-start justify-between gap-2">
-
-                                                <div>
-                                                    <p className="text-sm font-bold">
-                                                        Scene {scene.number}
-                                                    </p>
-
-                                                    <p className="mt-1 text-sm text-stone-600">
-                                                        {scene.description || 'No description'}
-                                                    </p>
-                                                    {scene.notes?.trim() && (
-                                                        <p className="mt-2 rounded-md bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-stone-600">
-                                                            <span className="font-semibold text-stone-700">Notes: </span>
-                                                            {scene.notes}
-                                                        </p>
-                                                    )}
-                                                </div>
-
-                                                <span className="whitespace-nowrap rounded-md bg-orange-50 px-2 py-1 text-xs font-semibold text-[#B65E32]">
-                                                    {formatTime(scene.time)}
-                                                </span>
-
-                                            </div>
-
-                                            <p className="mt-2 text-xs text-stone-500">
-                                                Cast:{' '}
-                                                {assignedCast.length > 0
-                                                    ? assignedCast.map((member) => member.name).join(', ')
-                                                    : 'No cast assigned'}
-                                            </p>
-
-                                        </div>
-                                    )
-                                })}
-
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Cast reporting times */}
-                    <div className="py-5">
-
-                        <div className="mb-4 flex items-center gap-2">
-                            <Users size={16} />
-
-                            <h4 className="text-xs font-bold uppercase tracking-wider">
-                                Cast call times
-                            </h4>
-                        </div>
-
-                        {sortedCast.length === 0 ? (
-                            <p className="py-6 text-center text-sm text-stone-500">
-                                No cast members added yet
-                            </p>
-                        ) : (
-                            <div className="space-y-3">
-
-                                {sortedCast.map((member) => (
-                                    <div
-                                        key={member.id}
-                                        className="flex items-center justify-between gap-3 border-b border-stone-100 pb-3 last:border-0"
-                                    >
-
-                                        <div>
-                                            <p className="text-sm font-semibold">
-                                                {member.name}
-                                            </p>
-
-                                            <p className="mt-0.5 text-xs text-stone-500">
-                                                {member.character}
-                                            </p>
-                                        </div>
-
-                                        <span className="whitespace-nowrap rounded-md bg-stone-100 px-3 py-1.5 text-xs font-semibold">
-                                            {formatTime(getCastCallTime(member))}
-                                        </span>
-
-                                    </div>
-                                ))}
-
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Footer */}
-                    <div className="border-t border-stone-200 pt-4 text-center">
-                        <p className="text-[10px] font-medium tracking-wider text-stone-400">
-                            PREPARED WITH FRAME2FRAME
-                        </p>
-                    </div>
-
-                </div>
-
-                {/* Summary cards */}
-                <div className="mt-4 grid grid-cols-2 gap-3">
-
-                    <div className="rounded-lg bg-stone-50 p-3">
-                        <p className="text-xs text-stone-500">
-                            Total scenes
-                        </p>
-
-                        <p className="mt-1 text-xl font-bold">
-                            {scenes.length}
-                        </p>
-                    </div>
-
-                    <div className="rounded-lg bg-stone-50 p-3">
-                        <p className="text-xs text-stone-500">
-                            Cast members
-                        </p>
-
-                        <p className="mt-1 text-xl font-bold">
-                            {cast.length}
-                        </p>
-                    </div>
-
-                </div>
-
-            </section>
-
-
-            {/* ================================= */}
-            {/* COMPACT A4 PRINT LAYOUT */}
-            {/* ================================= */}
-
-            <div className="print-only-sheet">
-
-                {/* Document header */}
-                <header className="print-header">
-
-                    <div className="print-brand">
-                        ▣ FRAME2FRAME
-                    </div>
-
-                    <h1>
-                        {production.name || 'Untitled Production'}
-                    </h1>
-
-                    <p>DAILY PRODUCTION CALL SHEET</p>
-
-                </header>
-
-
-                {/* Production details */}
-                <div className="print-details">
-
-                    <div>
-                        <strong>SHOOT DATE</strong>
-                        <span>{formatDate(production.date)}</span>
-                    </div>
-
-                    <div>
-                        <strong>GENERAL CALL</strong>
-                        <span>{formatTime(production.generalCallTime)}</span>
-                    </div>
-
-                    <div>
-                        <strong>LOCATION</strong>
-                        <span>{production.location || 'Not specified'}</span>
-                    </div>
-
-                </div>
-
-                {/* Production Announcements */}
-                {announcements.length > 0 && (
-                    <>
-                        <h3 className="print-section-title">
-                            PRODUCTION ANNOUNCEMENTS
-                        </h3>
-
-                        <div className="print-announcements">
-                            {announcements.map((item) => (
-                                <div key={item.id} className="print-announcement">
-                                    <strong>
-                                        {item.title}
-                                        {item.priority === 'important' && ' - IMPORTANT'}
-                                    </strong>
-                                    <p>{item.message}</p>
-                                </div>
-                            ))}
-                        </div>
-                    </>
-                )}
-
-                {/* Shooting schedule */}
-                <h3 className="print-section-title">
-                    SHOOTING SCHEDULE
-                </h3>
-
-                <table className="print-table">
-
-                    <thead>
-                        <tr>
-                            <th>Scene</th>
-                            <th>Time</th>
-                            <th>Description</th>
-                            <th>Cast</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-
-                        {sortedScenes.length === 0 ? (
-                            <tr>
-                                <td colSpan="4">No scenes added</td>
-                            </tr>
-                        ) : (
-                            sortedScenes.map((scene) => {
-
-                                const assignedCast = (scene.castIds || [])
-                                    .map((id) => castMap.get(id))
-                                    .filter(Boolean)
-
-                                return (
-                                    <tr key={scene.id}>
-
-                                        <td>Scene {scene.number}</td>
-
-                                        <td>{formatTime(scene.time)}</td>
-
-                                        <td>
-                                            {scene.description || '-'}
-                                            {scene.notes?.trim() && (
-                                                <div
-                                                    style={{
-                                                        fontSize: 'inherit',
-                                                        fontWeight: 'normal',
-                                                        lineHeight: '1.3',
-                                                        marginTop: '3px',
-                                                    }}
-                                                >
-                                                    <strong style={{ fontWeight: 600 }}>Notes: </strong>
-                                                    {scene.notes}
-                                                </div>
-                                            )}
-                                        </td>
-
-                                        <td>
-                                            {assignedCast.length > 0
-                                                ? assignedCast.map((member) => member.name).join(', ')
-                                                : '-'}
-                                        </td>
-
-                                    </tr>
-                                )
-                            })
-                        )}
-
-                    </tbody>
-
-                </table>
-
-
-                {/* Cast reporting times */}
-                <h3 className="print-section-title">
-                    CAST CALL TIMES
-                </h3>
-
-                <table className="print-table">
-
-                    <thead>
-                        <tr>
-                            <th>Actor</th>
-                            <th>Character</th>
-                            <th>Call Time</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-
-                        {sortedCast.length === 0 ? (
-                            <tr>
-                                <td colSpan="3">No cast members added</td>
-                            </tr>
-                        ) : (
-                            sortedCast.map((member) => (
-
-                                <tr key={member.id}>
-
-                                    <td>{member.name}</td>
-
-                                    <td>{member.character || '-'}</td>
-
-                                    <td>{formatTime(getCastCallTime(member))}</td>
-
-                                </tr>
-
-                            ))
-                        )}
-
-                    </tbody>
-
-                </table>
-
-
-                {/* Document footer */}
-                <footer className="print-footer">
-                    PREPARED WITH FRAME2FRAME
-                </footer>
-
+function CallSheetPreview({
+  production,
+  scenes,
+  cast,
+  announcements = [],
+  shootDayId,
+  scheduleIssues = [],
+  errorCount = 0,
+  warningCount = 0,
+}) {
+  const castMap = new Map(cast.map((member) => [member.id, member]))
+  const sortedScenes = [...scenes].sort((a, b) =>
+    (a.time || '99:99').localeCompare(b.time || '99:99')
+  )
+  const getCastCallTime = (member) => member.callTimes?.[shootDayId] || ''
+  const dayCastIds = new Set(scenes.flatMap((scene) => scene.castIds || []))
+  const dayCast = cast.filter((member) => dayCastIds.has(member.id))
+  const sortedCast = [...dayCast].sort((a, b) =>
+    (getCastCallTime(a) || '99:99').localeCompare(getCastCallTime(b) || '99:99')
+  )
+  const hasIssues = errorCount > 0 || warningCount > 0
+  const statusColor = errorCount > 0
+    ? 'border-red-200 bg-red-50 text-red-800'
+    : warningCount > 0
+      ? 'border-amber-200 bg-amber-50 text-amber-900'
+      : 'border-green-200 bg-green-50 text-green-800'
+
+  return (
+    <>
+      <section id="call-sheet-preview" className="screen-preview rounded-xl border border-stone-200 bg-white p-3 shadow-sm sm:p-4">
+        {/* Production title, shoot details and counts */}
+        <header className="grid grid-cols-1 items-center gap-2 border-b border-stone-200 pb-3 xl:grid-cols-[minmax(260px,1.6fr)_repeat(3,minmax(135px,1fr))_88px_88px]">
+          <div className="flex min-w-0 items-center gap-3">
+            <img
+              src="/frame2frame-logo.png"
+              alt="Frame2Frame logo"
+              className="h-14 w-14 shrink-0 object-contain"
+            />
+            <div className="min-w-0">
+              <h2 className="break-words text-xl font-black uppercase leading-tight tracking-tight sm:text-2xl">
+                {production.name || 'Untitled Production'}
+              </h2>
+              <p className="mt-1 text-xs font-semibold tracking-wider text-stone-500">DAILY PRODUCTION CALL SHEET</p>
             </div>
+          </div>
+          <div className="rounded-lg border border-stone-200 bg-[#faf9f6] px-3 py-2">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-stone-500">Shoot date</p>
+            <p className="mt-0.5 text-base font-bold leading-tight">{formatDate(production.date)}</p>
+          </div>
+          <div className="rounded-lg border border-stone-200 bg-[#faf9f6] px-3 py-2">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-stone-500">General call</p>
+            <p className="mt-0.5 text-base font-bold leading-tight">{formatTime(production.generalCallTime)}</p>
+          </div>
+          <div className="rounded-lg border border-stone-200 bg-[#faf9f6] px-3 py-2">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-stone-500">Location</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-base font-bold leading-tight">
+              <MapPin size={14} className="shrink-0 text-[#D97745]" />
+              <span className="truncate">{production.location || 'Not specified'}</span>
+            </p>
+          </div>
+          <div className="rounded-lg border border-stone-200 bg-[#faf9f6] px-2 py-2 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-stone-500">Scenes</p>
+            <p className="mt-0.5 text-2xl font-black leading-none">{scenes.length}</p>
+          </div>
+          <div className="rounded-lg border border-stone-200 bg-[#faf9f6] px-2 py-2 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-stone-500">Cast</p>
+            <p className="mt-0.5 text-2xl font-black leading-none">{cast.length}</p>
+          </div>
+        </header>
 
-        </>
-    )
+        {/* Always-visible schedule checker */}
+        <section className={`mt-3 rounded-xl border px-3 py-2.5 ${statusColor}`}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="flex items-center gap-2 font-extrabold">
+              {errorCount > 0
+                ? <AlertCircle size={18} />
+                : warningCount > 0
+                  ? <AlertTriangle size={18} />
+                  : <CheckCircle2 size={18} />}
+              <span>Smart Schedule Checker</span>
+            </div>
+            <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-800">{errorCount} errors</span>
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">{warningCount} warnings</span>
+            <span className="text-sm font-semibold">
+              {errorCount > 0
+                ? 'Please resolve the errors before sharing.'
+                : warningCount > 0
+                  ? 'Review these items before sharing.'
+                  : 'Your schedule looks good.'}
+            </span>
+          </div>
+          {hasIssues ? (
+            <div className="mt-2 grid gap-x-5 gap-y-1 border-t border-current/10 pt-2 sm:grid-cols-2">
+              {scheduleIssues.slice(0, 6).map((issue) => (
+                <p key={issue.id} className="text-xs leading-snug">
+                  <strong>{issue.title}:</strong> {issue.message}
+                </p>
+              ))}
+              {scheduleIssues.length > 6 && (
+                <p className="text-xs font-semibold">+{scheduleIssues.length - 6} more checks</p>
+              )}
+            </div>
+          ) : (
+            <p className="mt-1 text-xs">No issues were found by the current checks.</p>
+          )}
+        </section>
+
+        {/* Shooting schedule on the left, cast calls on the right */}
+        <div className="mt-3 grid grid-cols-1 gap-5 lg:grid-cols-[1.45fr_1fr]">
+          <section className="min-w-0">
+            <div className="mb-2 flex items-center gap-2">
+              <Film size={16} />
+              <h3 className="text-sm font-extrabold uppercase tracking-widest">Shooting schedule</h3>
+            </div>
+            {sortedScenes.length === 0 ? (
+              <p className="py-3 text-sm text-stone-500">No scenes added yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {sortedScenes.map((scene) => {
+                  const assignedCast = (scene.castIds || []).map((id) => castMap.get(id)).filter(Boolean)
+                  return (
+                    <article key={scene.id} className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-3 border-l-[3px] border-[#D97745] py-1.5 pl-3">
+                      <span className="mt-0.5 min-w-[94px] rounded-md bg-[#fff1e8] px-2.5 py-1.5 text-center text-sm font-extrabold text-[#a9542c]">
+                        {formatTime(scene.time)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm leading-snug text-stone-800">
+                          <strong>Scene {scene.number}</strong>
+                          <span className="text-stone-500"> · </span>
+                          <span>{scene.description || 'No description'}</span>
+                          {scene.notes?.trim() && (
+                            <span className="ml-2 inline rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">
+                              Note: {scene.notes}
+                            </span>
+                          )}
+                        </p>
+                        {(scene.interiorExterior || scene.location || scene.timeOfDay) && (
+                          <p className="mt-1 text-xs font-medium text-stone-500">
+                            {[scene.interiorExterior, scene.location, scene.timeOfDay].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                        <p className="mt-1 text-xs text-stone-500">
+                          <strong>Cast:</strong> {assignedCast.length
+                            ? assignedCast.map((member) => member.name).join(', ')
+                            : 'No cast assigned'}
+                        </p>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="min-w-0">
+            <div className="mb-2 flex items-center gap-2">
+              <Users size={16} />
+              <h3 className="text-sm font-extrabold uppercase tracking-widest">Cast call times</h3>
+            </div>
+            {sortedCast.length === 0 ? (
+              <p className="py-3 text-sm text-stone-500">No cast members assigned to this day.</p>
+            ) : (
+              <div className="divide-y divide-stone-100">
+                {sortedCast.map((member) => (
+                  <div key={member.id} className="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-3 py-1.5">
+                    <span className="rounded-md bg-stone-100 px-2.5 py-1.5 text-center text-sm font-bold">{formatTime(getCastCallTime(member))}</span>
+                    <p className="min-w-0 text-sm leading-snug">
+                      <strong>{member.name}</strong>
+                      {member.character && <span className="text-stone-500"> · {member.character}</span>}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Announcements span the full width beneath both columns */}
+        {announcements.length > 0 && (
+          <section className="mt-3 border-t border-stone-200 pt-3">
+            <div className="mb-2 flex items-center gap-2">
+              <Megaphone size={16} />
+              <h3 className="text-sm font-extrabold uppercase tracking-widest">Production announcements</h3>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {announcements.map((item) => (
+                <article key={item.id} className={`border-l-[3px] pl-3 ${item.priority === 'important' ? 'border-red-500' : 'border-[#D97745]'}`}>
+                  <p className="text-sm font-bold">{item.title}{item.priority === 'important' && ' - IMPORTANT'}</p>
+                  <p className="text-sm leading-snug text-stone-600">{item.message}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+        <footer className="mt-3 border-t border-stone-200 pt-2 text-center text-[10px] font-semibold tracking-widest text-stone-400">
+          PREPARED WITH FRAME2FRAME
+        </footer>
+      </section>
+
+      {/* Dedicated A4 print layout */}
+      <div className="print-only-sheet">
+        <header className="print-header">
+          <div className="print-brand">
+            <img src="/frame2frame-logo.png" alt="Frame2Frame logo" />
+          </div>
+          <h1>{production.name || 'Untitled Production'}</h1>
+          <p>DAILY PRODUCTION CALL SHEET</p>
+        </header>
+        <div className="print-details">
+          <div><strong>SHOOT DATE</strong><span>{formatDate(production.date)}</span></div>
+          <div><strong>GENERAL CALL</strong><span>{formatTime(production.generalCallTime)}</span></div>
+          <div><strong>LOCATION</strong><span>{production.location || 'Not specified'}</span></div>
+        </div>
+        {announcements.length > 0 && (
+          <>
+            <h3 className="print-section-title">PRODUCTION ANNOUNCEMENTS</h3>
+            <div className="print-announcements">
+              {announcements.map((item) => (
+                <div key={item.id} className="print-announcement">
+                  <strong>{item.title}{item.priority === 'important' && ' - IMPORTANT'}</strong>
+                  <p>{item.message}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <h3 className="print-section-title">SHOOTING SCHEDULE</h3>
+        <table className="print-table">
+          <thead><tr><th>Scene</th><th>Time</th><th>Description</th><th>Cast</th></tr></thead>
+          <tbody>
+            {sortedScenes.length === 0 ? <tr><td colSpan="4">No scenes added</td></tr> : sortedScenes.map((scene) => {
+              const assignedCast = (scene.castIds || []).map((id) => castMap.get(id)).filter(Boolean)
+              return (
+                <tr key={scene.id}>
+                  <td>Scene {scene.number}</td>
+                  <td>{formatTime(scene.time)}</td>
+                  <td>
+                    {scene.description || '-'}
+                    {scene.notes?.trim() && <p className="mt-1 text-xs"><strong>Notes:</strong> {scene.notes}</p>}
+                  </td>
+                  <td>{assignedCast.length ? assignedCast.map((member) => member.name).join(', ') : '-'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        <h3 className="print-section-title">CAST CALL TIMES</h3>
+        <table className="print-table">
+          <thead><tr><th>Actor</th><th>Character</th><th>Call Time</th></tr></thead>
+          <tbody>
+            {sortedCast.length === 0 ? <tr><td colSpan="3">No cast members added</td></tr> : sortedCast.map((member) => (
+              <tr key={member.id}>
+                <td>{member.name}</td><td>{member.character || '-'}</td><td>{formatTime(getCastCallTime(member))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <footer className="print-footer">PREPARED WITH FRAME2FRAME</footer>
+      </div>
+    </>
+  )
 }
 
 export default CallSheetPreview

@@ -1007,9 +1007,9 @@ function App() {
                 const selected = selectedShootDayId === day.id
                 const dateLabel = day.date
                   ? new Date(`${day.date}T00:00:00`).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                    })
+                    day: 'numeric',
+                    month: 'short',
+                  })
                   : 'Date not set'
                 return (
                   <button
@@ -1017,11 +1017,10 @@ function App() {
                     type="button"
                     onClick={() => setSelectedShootDayId(day.id)}
                     aria-pressed={selected}
-                    className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                      selected
+                    className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-semibold transition ${selected
                         ? 'bg-[#292724] text-white'
                         : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                    }`}
+                      }`}
                   >
                     Day {index + 1} · {dateLabel}
                   </button>
@@ -1071,7 +1070,7 @@ function App() {
         {!isReadOnly && showHelpBanner && (
           <section className="mb-3 flex flex-col gap-2 rounded-xl border border-orange-200 bg-orange-50/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between no-print">
             <div className="flex items-start gap-3">
-              
+
               <div>
                 <p className="text-sm font-semibold text-stone-800">New to Frame2Frame?</p>
                 <p className="text-sm text-stone-600">Take a quick look at the guide to learn how to create and share your call sheet.</p>
@@ -1131,8 +1130,10 @@ function App() {
 
           {/* Left: Editor */}
           {!isReadOnly && showEditor && (
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 no-print">
+           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 no-print">
               {/* Production + cast, followed by announcements + scenes */}
+                            {/* Left column: Production details and announcements */}
+              <div className="flex flex-col gap-4">
 {/* Production and shooting-day details */}
               <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
                 <div className="mb-4 flex items-center gap-3">
@@ -1242,106 +1243,8 @@ function App() {
                   <button type="submit" className="w-full rounded-lg bg-[#292724] px-4 py-2.5 text-sm font-medium text-white hover:bg-stone-700">
                     {editingShootDayId ? 'Save shooting day' : 'Create shooting day'}
                   </button>
-                  
+
                 </form>
-              </section>
-
-              {/* Cast management */}
-              <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                <div className="mb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
-                      <Users size={20} />
-                    </div>
-
-                    <div>
-                      <h3 className="font-semibold">Cast members</h3>
-                      <p className="text-xs text-stone-500">
-                        Manage actors and reporting times
-                      </p>
-                    </div>
-                  </div>
-
-                  <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
-                    {cast.length} members
-                  </span>
-                </div>
-
-                {/* Existing cast */}
-                <div className="space-y-3">
-                  {cast.length === 0 && !showCastForm && (
-                    <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
-                      <Users className="mx-auto mb-3 text-stone-400" size={28} />
-                      <p className="text-sm font-medium">
-                        No cast members yet
-                      </p>
-                      <p className="mt-1 text-xs text-stone-500">
-                        Add actors and their call times.
-                      </p>
-                    </div>
-                  )}
-
-                  {cast.map((member) => (
-                    <div key={member.id} className="space-y-3">
-                      <div
-                        onClick={() => handleEditCast(member)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            handleEditCast(member)
-                          }
-                        }}
-                        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-stone-200 p-4 transition hover:border-orange-300 hover:bg-orange-50/30 focus:outline-none focus:ring-2 focus:ring-orange-200"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold">{member.name}</p>
-                          <p className="text-xs text-stone-500">
-                            {member.character} · {formatTime(getCastCallTime(member))}
-                          </p>
-                        </div>
-
-                        <div className="flex shrink-0 gap-1">
-                          <button
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              handleEditCast(member)
-                            }}
-                            aria-label="Edit cast member"
-                            className="rounded-lg p-2 text-stone-500 hover:bg-stone-100"
-                          >
-                            <Pencil size={16} />
-                          </button>
-
-                          <button
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              handleDeleteCast(member.id)
-                            }}
-                            aria-label="Delete cast member"
-                            className="rounded-lg p-2 text-red-500 hover:bg-red-50"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-                      {showCastForm && editingCastId === member.id && renderCastForm()}
-                    </div>
-                  ))}
-                </div>
-
-                {showCastForm && !editingCastId ? (
-                  renderCastForm()
-                ) : !showCastForm ? (
-                  <button
-                    onClick={() => setShowCastForm(true)}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-3 text-sm font-medium text-white hover:bg-stone-700"
-                  >
-                    <Plus size={17} />
-                    Add cast member
-                  </button>
-                ) : null}
               </section>
 
 {/* Production Announcements */}
@@ -1520,8 +1423,109 @@ function App() {
                 </div>
 
               </section>
+              </div>
 
-              {/* Scene management */}
+              {/* Right column: Cast members and scenes */}
+              <div className="flex flex-col gap-4">
+{/* Cast management */}
+              <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-lg bg-orange-50 p-2 text-[#D97745]">
+                      <Users size={20} />
+                    </div>
+
+                    <div>
+                      <h3 className="font-semibold">Cast members</h3>
+                      <p className="text-xs text-stone-500">
+                        Manage actors and reporting times
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="rounded-full bg-stone-100 px-3 py-1 text-xs">
+                    {cast.length} members
+                  </span>
+                </div>
+
+                {/* Existing cast */}
+                <div className="space-y-3">
+                  {cast.length === 0 && !showCastForm && (
+                    <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 px-4 py-10 text-center">
+                      <Users className="mx-auto mb-3 text-stone-400" size={28} />
+                      <p className="text-sm font-medium">
+                        No cast members yet
+                      </p>
+                      <p className="mt-1 text-xs text-stone-500">
+                        Add actors and their call times.
+                      </p>
+                    </div>
+                  )}
+
+                  {cast.map((member) => (
+                    <div key={member.id} className="space-y-3">
+                      <div
+                        onClick={() => handleEditCast(member)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            handleEditCast(member)
+                          }
+                        }}
+                        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-stone-200 p-4 transition hover:border-orange-300 hover:bg-orange-50/30 focus:outline-none focus:ring-2 focus:ring-orange-200"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold">{member.name}</p>
+                          <p className="text-xs text-stone-500">
+                            {member.character} · {formatTime(getCastCallTime(member))}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 gap-1">
+                          <button
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              handleEditCast(member)
+                            }}
+                            aria-label="Edit cast member"
+                            className="rounded-lg p-2 text-stone-500 hover:bg-stone-100"
+                          >
+                            <Pencil size={16} />
+                          </button>
+
+                          <button
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              handleDeleteCast(member.id)
+                            }}
+                            aria-label="Delete cast member"
+                            className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                      {showCastForm && editingCastId === member.id && renderCastForm()}
+                    </div>
+                  ))}
+                </div>
+
+                {showCastForm && !editingCastId ? (
+                  renderCastForm()
+                ) : !showCastForm ? (
+                  <button
+                    onClick={() => setShowCastForm(true)}
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#292724] px-4 py-3 text-sm font-medium text-white hover:bg-stone-700"
+                  >
+                    <Plus size={17} />
+                    Add cast member
+                  </button>
+                ) : null}
+              </section>
+
+{/* Scene management */}
               <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -1650,8 +1654,9 @@ function App() {
                   </button>
                 ) : null}
               </section>
+              </div>
 
-                          </div>
+            </div>
           )}
           {/* Right: Schedule checker and live call sheet preview */}
           {/* Dashboard: Live preview and schedule checker */}
@@ -1677,7 +1682,7 @@ function App() {
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
                 <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#B85E32]">
-                   QUICK START GUIDE
+                  QUICK START GUIDE
                 </div>
                 <h2 id="frame2frame-help-title" className="text-xl font-bold text-stone-900 sm:text-2xl">How to use Frame2Frame</h2>
                 <p className="mt-1 text-sm text-stone-500">Create a production call sheet in a few simple steps.</p>

@@ -18,6 +18,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Megaphone,
+  CircleHelp,
+  BookOpen,
 } from 'lucide-react'
 
 import ScreenplayImporter from './components/ScreenplayImporter'
@@ -740,6 +742,8 @@ function App() {
   }
   const [showShareModal, setShowShareModal] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
+  const [showHelpBanner, setShowHelpBanner] = useState(true)
   const [sharePermission, setSharePermission] = useState('view')
 
   const isSharedLink = window.location.hash.startsWith('#s=')
@@ -1029,6 +1033,14 @@ function App() {
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setShowHelp(true)}
+              className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50 no-print"
+              aria-label="Open Frame2Frame help guide"
+            >
+              <CircleHelp size={16} className="mr-1.5 inline" /> Help
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
               className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm hover:bg-stone-50"
             >
@@ -1055,6 +1067,24 @@ function App() {
       </header>
 
       <main className="mx-auto w-full max-w-[1800px] px-3 py-3 sm:px-5 lg:px-6 lg:py-4">
+
+        {!isReadOnly && showHelpBanner && (
+          <section className="mb-3 flex flex-col gap-2 rounded-xl border border-orange-200 bg-orange-50/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between no-print">
+            <div className="flex items-start gap-3">
+              
+              <div>
+                <p className="text-sm font-semibold text-stone-800">New to Frame2Frame?</p>
+                <p className="text-sm text-stone-600">Take a quick look at the guide to learn how to create and share your call sheet.</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <button type="button" onClick={() => setShowHelp(true)} className="text-sm font-semibold text-[#B85E32] hover:underline">View quick guide</button>
+              <button type="button" onClick={() => setShowHelpBanner(false)} className="rounded-md p-1 text-stone-500 hover:bg-white" aria-label="Dismiss help banner">
+                <X size={16} />
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Page heading */}
         {/* <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -1639,6 +1669,54 @@ function App() {
           )}
         </div>
       </main>
+
+      {/* Help guide */}
+      {showHelp && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-3 sm:p-5 no-print" role="dialog" aria-modal="true" aria-labelledby="frame2frame-help-title">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div>
+                <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-[#B85E32]">
+                   QUICK START GUIDE
+                </div>
+                <h2 id="frame2frame-help-title" className="text-xl font-bold text-stone-900 sm:text-2xl">How to use Frame2Frame</h2>
+                <p className="mt-1 text-sm text-stone-500">Create a production call sheet in a few simple steps.</p>
+              </div>
+              <button type="button" onClick={() => setShowHelp(false)} className="rounded-lg p-2 text-stone-500 hover:bg-stone-100" aria-label="Close help guide">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {[
+                { n: '01', title: 'Set up your production', body: 'Open Edit production. Enter your production or film name, then add each shooting day with its date, location and general call time.' },
+                { n: '02', title: 'Add your cast and crew', body: 'Add each cast member, their character and their call time. You can manage call times for different shooting days.' },
+                { n: '03', title: 'Add scenes to the schedule', body: 'Create scenes, assign the shooting day, add the scene time and select the cast members involved. Add optional notes when the crew needs extra instructions.' },
+                { n: '04', title: 'Import scenes with AI', body: 'Use AI Scene Import to upload a screenplay or paste its text. Review the extracted scenes, edit them and choose which ones to import. Check possible duplicates before importing.' },
+                { n: '05', title: 'Post production announcements', body: 'Add important updates such as reporting instructions, meal breaks or location changes. Announcements can apply to all days or one selected day.' },
+                { n: '06', title: 'Review, print and share', body: 'Return to the overview to see the call sheet and Smart Schedule Checker. Review any errors or warnings, then print the sheet or share a link with view or edit access.' },
+              ].map((step) => (
+                <div key={step.n} className="flex gap-3 border-b border-stone-100 pb-4 last:border-0 last:pb-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs font-bold text-stone-600">{step.n}</span>
+                  <div>
+                    <h3 className="text-sm font-semibold text-stone-900">{step.title}</h3>
+                    <p className="mt-1 text-sm leading-6 text-stone-600">{step.body}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-6 flex flex-col-reverse gap-2 border-t border-stone-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-stone-500">Tip: Select a shooting day from the top bar to switch the call sheet view.</p>
+              <button type="button" onClick={() => { setShowHelp(false); setShowEditor(true) }} className="rounded-lg bg-[#292724] px-4 py-2.5 text-sm font-semibold text-white hover:bg-stone-700">Start setting up production</button>
+            </div>
+
+            <div className="mt-5 border-t border-stone-100 pt-4 text-center">
+              <p className="text-xs font-medium tracking-wide text-stone-500">Developed by <span className="font-semibold text-stone-800">Avlin Antony</span></p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Share Modal */}
       {showShareModal && (

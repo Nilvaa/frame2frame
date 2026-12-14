@@ -88,7 +88,7 @@ Install the following:
 ### 1. Clone the repository
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone [GITHUB_REPOSITORY_URL](https://github.com/Nilvaa/frame2frame.git)
 cd Frame2Frame
 ```
 
@@ -184,7 +184,7 @@ http://localhost:8000/docs
 For production deployment, configure the frontend API URL using:
 
 ```env
-VITE_API_BASE_URL=https://your-backend-url
+VITE_API_BASE_URL=[https://backend-url](http://localhost:8000)
 ```
 
 For local development, the frontend uses `http://localhost:8000` as its default API URL.
